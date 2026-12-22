@@ -33,7 +33,7 @@ Start each agent's MCP server with `--project <tag>`. Tags are announced to the 
 
 ## iPad information architecture
 
-- **Canvas** (home): full-screen infinite dot-grid canvas, edge to edge with no top bar. Floating: a left rail (undo/redo, tools, color, width); a bottom-left card with the Arrakis menu (current canvas actions, canvas list, new/import, Inbox with unread dot, History, Settings) and the status chip (opens connection details: Mac, live state, last send, queue, project); a bottom note bar (import, note for the agent, **Done**); and a zoom chip (tap to fit, hold for steps; pinch to zoom). Monochrome chrome in DM Sans; color only where it means something (status dot, unread dot, ink, errors). Light and dark follow the system or Settings → Appearance. Dark ink shows inverted on dark paper, canvases over a screenshot stay light so ink stays visible, and the agent always gets dark ink on white.
+- **Canvas** (home): full-screen infinite dot-grid canvas, edge to edge with no top bar. Floating: a left rail (undo/redo, tools, color, width); a bottom-left card with the Arrakis menu (current canvas actions, canvas list, new/import, Inbox with unread dot, History, Settings) and the status chip (opens connection details: Mac, live state, last send, queue, project); a zoom chip and **Done** at the bottom right (no note bar; an optional note can still be typed in the Done sheet); zoom chip (tap to fit, hold for steps; pinch to zoom). Monochrome chrome in DM Sans; color only where it means something (status dot, unread dot, ink, errors). Light and dark follow the system or Settings → Appearance. Dark ink shows inverted on dark paper, canvases over a screenshot stay light (controls included) so ink stays visible, and the agent always gets dark ink on white.
 - **Inbox**: images sent by the agent, newest first, unread badge. Tapping one opens it as a review canvas.
 - **History**: committed snapshots and sent images, paired by `replyTo`.
 - **Settings**: pairing, storage usage, export/clear.
@@ -41,7 +41,7 @@ Start each agent's MCP server with `--project <tag>`. Tags are announced to the 
 Rules:
 
 - No sidebar or top bar: Inbox, History and Settings open as sheets from the Arrakis menu; opening an inbox image closes the sheet. Content and zoom survive rotation.
-- Tools: PencilKit ink only (pencil, marker, eraser, lasso, pan; system color picker; per-tool width presets plus a slider, remembered across canvases), Pencil double-tap per system setting, undo/redo, zoom chip. No shape, text or frame tools (removed 2026-12-23 after device testing: ink is faster and clearer). The note bar edits the canvas note live; the Done sheet can still change it.
+- Tools: PencilKit ink only (pencil, marker, eraser, lasso, pan; system color picker; per-tool width presets plus a slider, remembered across canvases), Pencil double-tap per system setting, undo/redo, zoom chip. No shape, text or frame tools (removed 2026-12-23 after device testing: ink is faster and clearer).
 - Review canvas: locked base image, independent ink layer, original/annotated toggle.
 - **Done** shows a preview of the exact image the agent will see.
 - Status distinguishes *Saved on iPad*, *Sending*, *On Mac*. Never claims the agent has seen anything until the agent actually read it (`readAt` from the Mac).

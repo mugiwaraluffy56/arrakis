@@ -36,7 +36,6 @@ struct CanvasScreen: View {
     @State private var lastLivePush = Date.distantPast
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
-    @FocusState private var noteFocused: Bool
     let actions: RootActions
 
     init(doc: CanvasDocument, store: CanvasStore, actions: RootActions) {
@@ -60,9 +59,10 @@ struct CanvasScreen: View {
             CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, fingerDrawing: fingerDrawing,
                            onDrawingChanged: drawingChanged, controller: controller)
                 .ignoresSafeArea()
-            overlays
+            // Controls match the drawing surface, which stays light over a screenshot.
+            overlays.environment(\.colorScheme, surfaceScheme)
         }
-        .background(Theme.paper.ignoresSafeArea().environment(\.colorScheme, doc.base != nil ? .light : colorScheme))
+        .background(Theme.paper.ignoresSafeArea().environment(\.colorScheme, surfaceScheme))
         .onAppear {
             controller.mutate = { change in
                 change(&doc)
@@ -101,6 +101,8 @@ struct CanvasScreen: View {
     // MARK: Top bar
 
     /// Everything the old top bar held, in one menu behind the Arrakis mark (bottom-left).
+    private var surfaceScheme: ColorScheme { doc.base != nil ? .light : colorScheme }
+
     private var homeMenu: some View {
         Menu {
             Section(doc.title) {
@@ -161,7 +163,7 @@ struct CanvasScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $showConnection, arrowEdge: .top) {
+        .popover(isPresented: $showConnection, arrowEdge: .bottom) {
             ConnectionDetails(doc: doc) {
                 showConnection = false
                 actions.show(.settings)
@@ -191,17 +193,15 @@ struct CanvasScreen: View {
                         .transition(.opacity)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
-                HStack(alignment: .bottom, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     HStack(spacing: 0) {
                         homeMenu
                         connectionChip
                     }
                     .floatingCard()
-                    .opacity(noteFocused ? 0 : 1) // the keyboard lifts the note bar over this row
                     Spacer(minLength: 0)
-                    noteBar
-                    Spacer(minLength: 0)
-                    zoomChip.opacity(noteFocused ? 0 : 1)
+                    zoomChip
+                    doneButton
                 }
                 .padding(.horizontal, 20)
             }
@@ -274,44 +274,20 @@ struct CanvasScreen: View {
         .floatingCard()
     }
 
-    private var noteBar: some View {
-        HStack(spacing: 3) {
-            Menu {
-                Button("Import photo", systemImage: "photo") { actions.importPhoto() }
-                Button("Import file", systemImage: "folder") { actions.importFile() }
-            } label: {
-                Image(systemName: "paperclip").font(.system(size: 19))
-                            .foregroundStyle(Theme.secondaryInk)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+    private var doneButton: some View {
+        Button {
+            flushSave()
+            showDone = true
+        } label: {
+            HStack(spacing: 6) {
+                Text("Done")
+                Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold))
             }
-            .accessibilityLabel("Import an image to annotate")
-            TextField("Add a note for your agent…", text: $doc.note)
-                .font(Theme.font(16))
-                .focused($noteFocused)
-                .submitLabel(.done)
-                .padding(.horizontal, 5)
-                .onChange(of: doc.note) { _, v in if v.count > DoneSheet.maxText { doc.note = String(v.prefix(DoneSheet.maxText)) } }
-                .accessibilityLabel("Note for agent")
-            Button {
-                noteFocused = false
-                flushSave()
-                showDone = true
-            } label: {
-                HStack(spacing: 6) {
-                    Text("Done")
-                    Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold))
-                }
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .keyboardShortcut(.return, modifiers: .command)
-            .accessibilityHint("Preview and send this sketch to your Mac")
         }
-        .padding(5)
-        .frame(maxWidth: 540)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .stroke(noteFocused ? Theme.secondaryInk.opacity(0.5) : Theme.border, lineWidth: 1))
+        .buttonStyle(PrimaryButtonStyle())
         .shadow(color: Theme.shadow.opacity(0.08), radius: 9, y: 4)
+        .keyboardShortcut(.return, modifiers: .command)
+        .accessibilityHint("Preview and send this sketch to your Mac")
     }
 
     // MARK: Behavior
