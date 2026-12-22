@@ -5,10 +5,10 @@
 The MCP server is pull-only. It never starts, wakes, blocks or steers an agent. The user prompts their agent; the agent calls these tools during that turn; the turn ends normally.
 
 ```text
-User taps Done on iPad ─▶ snapshot on Mac
-User: "implement my sketch" ─▶ agent calls get_sketch ─▶ image + note
-Agent: send_to_ipad(screenshot) ─▶ returns at once, agent ends reply
-User annotates, taps Done, types "check it out" ─▶ agent calls get_sketch again
+User draws on iPad ─▶ canvas streams live to the Mac (live/)
+User: "implement my sketch" ─▶ agent calls get_sketch ─▶ current canvas image + note
+Agent: send_to_ipad(screenshot) ─▶ returns at once, opens on the iPad, agent ends reply
+User annotates, types "check it out" ─▶ agent calls get_sketch again (Done optional: saves a receipted version)
 ```
 
 ## Process

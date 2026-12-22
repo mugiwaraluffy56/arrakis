@@ -15,6 +15,8 @@ struct CanvasScreen: View {
     @State private var showItems = false
     @State private var controller = CanvasController()
     @State private var saveTask: Task<Void, Never>?
+    @State private var liveTask: Task<Void, Never>?
+    @State private var lastLivePush = Date.distantPast
     @State private var textValue = ""
     @State private var measureValue = ""
     @State private var measureUnit = "px"
@@ -27,7 +29,7 @@ struct CanvasScreen: View {
 
     var body: some View {
         CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, tool: tool, fingerDrawing: fingerDrawing,
-                       onDrawingChanged: { d in drawing = d; scheduleSave() },
+                       onDrawingChanged: { d in drawing = d; scheduleSave(); scheduleLive() },
                        onRequest: { request = $0 }, controller: controller)
             .ignoresSafeArea(.container, edges: .bottom)
             .onAppear {
@@ -37,6 +39,8 @@ struct CanvasScreen: View {
                 }
             }
             .onChange(of: doc) { _, _ in scheduleSave() }
+            .onChange(of: doc.liveContent) { _, _ in scheduleLive() }
+            .task { app.pushLive(doc, drawing: drawing) } // the open canvas is what the agent sees
             .onDisappear { flushSave() }
             .toolbar { toolbar }
             .navigationTitle(doc.title)
@@ -89,11 +93,11 @@ struct CanvasScreen: View {
         ToolbarItem(placement: .principal) {
             Picker("Tool", selection: $tool) {
                 ForEach(CanvasTool.allCases) { t in
-                    Image(systemName: t.symbol).accessibilityLabel(t.label).tag(t)
+                    Text(t.label).tag(t)
                 }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 380)
+            .frame(maxWidth: 600)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { showItems = true } label: { Image(systemName: "list.bullet.rectangle") }
@@ -116,6 +120,9 @@ struct CanvasScreen: View {
                 .foregroundStyle(app.isConnected ? .green : .secondary)
                 .accessibilityHidden(true)
             Text(app.connectionText).font(.caption)
+            if app.isLive {
+                Text("· Live: your agent sees this canvas").font(.caption.bold()).foregroundStyle(.green)
+            }
             if let s = app.status(of: doc.lastSnapshotId) {
                 Text("·").foregroundStyle(.secondary)
                 Text(statusText(s)).font(.caption.bold())
@@ -139,6 +146,20 @@ struct CanvasScreen: View {
         case .pending: app.sync.uploading == doc.lastSnapshotId ? "Sending…" : "Saved on iPad"
         case .onMac: "On Mac"
         case .seen: "Seen by agent"
+        }
+    }
+
+    /// Streams the canvas after a short pause in drawing, and at least every 1.5 s while drawing continues.
+    private func scheduleLive() {
+        let overdue = Date().timeIntervalSince(lastLivePush) >= 1.5
+        liveTask?.cancel()
+        liveTask = Task {
+            if !overdue {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+            }
+            lastLivePush = Date()
+            app.pushLive(doc, drawing: drawing)
         }
     }
 

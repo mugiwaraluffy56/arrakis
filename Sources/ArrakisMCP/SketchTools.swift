@@ -59,26 +59,42 @@ public struct SketchTools: Sendable {
     // MARK: get_sketch
 
     public func getSketch(_ args: GetSketchArgs) throws -> CallTool.Result {
-        let store = SnapshotStore(storage: storage)
+        let committed = SnapshotStore(storage: storage)
+        let liveStore = SnapshotStore.live(storage)
         let project = try resolveProject(args.project)
         let manifest: SnapshotManifest
+        let isLive: Bool
         if let id = args.snapshot_id {
             guard isValidID(id) else { throw ToolError("snapshot_id must be a UUID from list_sketches") }
-            manifest = try store.load(id)
+            if committed.exists(id) {
+                manifest = try committed.load(id); isLive = false
+            } else if liveStore.exists(id) {
+                manifest = try liveStore.load(id); isLive = true
+            } else {
+                throw ToolError("No sketch \(id). Live canvas IDs change as the user draws; call get_sketch without snapshot_id for the current canvas.")
+            }
             if let project, manifest.project != nil, manifest.project != project {
                 throw ToolError("Snapshot \(id) belongs to project '\(manifest.project!)', not '\(project)'.")
             }
         } else {
-            guard let latest = store.list(project: project).first else {
+            // Whatever is newest: the canvas as the user is drawing it right now, or their last Done.
+            let latestDone = committed.list(project: project).first
+            let latestLive = liveStore.list(project: project).first
+            if let l = latestLive, l.createdAt > (latestDone?.createdAt ?? .distantPast) {
+                manifest = l; isLive = true
+            } else if let d = latestDone {
+                manifest = d; isLive = false
+            } else {
                 let scope = project.map { " for project '\($0)'" } ?? ""
                 return CallTool.Result(content: [.text(
-                    "No sketch yet\(scope). Ask the user to draw on the iPad and tap Done, then call get_sketch again.")])
+                    "No sketch yet\(scope). The iPad canvas syncs live once the user draws with Arrakis open and connected; ask them to draw, then call get_sketch again.")])
             }
-            manifest = latest
         }
+        let store = isLive ? liveStore : committed
 
         let reads = ReadLog(url: storage.readsLog)
-        let previousRead = reads.firstReads()[manifest.snapshotId.lowercased()]
+        // Live canvases get no read receipt: their IDs are transient and the iPad shows receipts per Done.
+        let previousRead = isLive ? nil : reads.firstReads()[manifest.snapshotId.lowercased()]
         let dir = try store.directory(for: manifest.snapshotId)
 
         // Region: explicit region wins, else the chosen frame's rect.
@@ -110,22 +126,27 @@ public struct SketchTools: Sendable {
             }
         }
 
-        content.append(.text(describe(manifest, dir: dir, region: region, previousRead: previousRead,
+        content.append(.text(describe(manifest, dir: dir, region: region, previousRead: previousRead, live: isLive,
                                       originalRequested: args.include_original == true, originalIncluded: originalIncluded)))
-        try reads.append(.init(snapshotId: manifest.snapshotId, readAt: now()))
+        if !isLive { try reads.append(.init(snapshotId: manifest.snapshotId, readAt: now())) }
         return CallTool.Result(content: content)
     }
 
-    func describe(_ m: SnapshotManifest, dir: URL, region: Rect?, previousRead: Date?,
+    func describe(_ m: SnapshotManifest, dir: URL, region: Rect?, previousRead: Date?, live: Bool = false,
                   originalRequested: Bool, originalIncluded: Bool) -> String {
         var lines: [String] = []
-        let newest = SnapshotStore(storage: storage).list(project: m.project).first?.snapshotId == m.snapshotId
-        if let previousRead {
-            lines.append(newest
-                ? "No new sketch since \(ArrakisJSON.formatDate(previousRead)); this is the same one you already read."
-                : "Already read at \(ArrakisJSON.formatDate(previousRead)).")
+        if live {
+            let age = max(0, Int(now().timeIntervalSince(m.createdAt)))
+            lines.append("LIVE canvas: what is on the user's iPad right now (updated \(age) s ago, \(ArrakisJSON.formatDate(m.createdAt))). The user may still be drawing; call get_sketch again for newer strokes.")
+        } else {
+            let newest = SnapshotStore(storage: storage).list(project: m.project).first?.snapshotId == m.snapshotId
+            if let previousRead {
+                lines.append(newest
+                    ? "No new sketch since \(ArrakisJSON.formatDate(previousRead)); this is the same one you already read."
+                    : "Already read at \(ArrakisJSON.formatDate(previousRead)).")
+            }
+            lines.append("Snapshot \(m.snapshotId) committed with Done \(ArrakisJSON.formatDate(m.createdAt))")
         }
-        lines.append("Snapshot \(m.snapshotId) committed \(ArrakisJSON.formatDate(m.createdAt))")
         if let note = m.note, !note.isEmpty { lines.append("User note: \(note)") }
         if let p = m.project { lines.append("Project: \(p)") }
         if let r = m.replyTo { lines.append("Replies to image \(r) that was sent to the iPad.") }
@@ -244,7 +265,8 @@ public struct SketchTools: Sendable {
         let limit = min(max(args.limit ?? 10, 1), 50)
         let project = try resolveProject(args.project)
         let items = SnapshotStore(storage: storage).list(project: project).prefix(limit)
-        guard !items.isEmpty else { return CallTool.Result(content: [.text("No sketches yet.")]) }
+        let live = SnapshotStore.live(storage).list(project: project).first
+        guard !items.isEmpty || live != nil else { return CallTool.Result(content: [.text("No sketches yet.")]) }
         let reads = ReadLog(url: storage.readsLog).firstReads()
         let lines = items.map { m in
             var l = "\(m.snapshotId)  \(ArrakisJSON.formatDate(m.createdAt))"
@@ -256,7 +278,12 @@ public struct SketchTools: Sendable {
             if let n = m.note, !n.isEmpty { l += "  \"\(n.prefix(80))\"" }
             return l
         }
-        return CallTool.Result(content: [.text("Newest first:\n" + lines.joined(separator: "\n"))])
+        var out = ""
+        if let live {
+            out += "Live canvas (in progress) updated \(ArrakisJSON.formatDate(live.createdAt))\(live.project.map { "  [\($0)]" } ?? ""). get_sketch without snapshot_id returns it when it is newer than the last Done.\n"
+        }
+        out += lines.isEmpty ? "No sketches saved with Done yet." : "Saved with Done, newest first:\n" + lines.joined(separator: "\n")
+        return CallTool.Result(content: [.text(out)])
     }
 
     func resolveProject(_ explicit: String?) throws -> String? {
@@ -288,7 +315,8 @@ extension OutboxStore {
 /// Registers the three tools on a server.
 public enum ArrakisMCPServer {
     public static let instructions = """
-    Arrakis links the user's iPad to you. The user draws on the iPad and taps Done; call get_sketch to see it. \
+    Arrakis links the user's iPad to you. The iPad canvas syncs live while the user draws; call get_sketch to see \
+    what is on it now (or their last Done if that is newer). \
     To show the user something to mark up, save a PNG/JPEG and call send_to_ipad, then end your reply and wait \
     for the user to tell you they are done. Never poll or loop waiting for a sketch.
     """
@@ -297,7 +325,7 @@ public enum ArrakisMCPServer {
         let server = Server(name: "arrakis", version: version, instructions: instructions)
         await server.addTool(Tool(
             name: "get_sketch",
-            description: "Get the user's latest committed iPad sketch (or a specific one) as an image, plus their note, exact shapes, frames and screenshot context. Call when the user says they drew something or are done annotating.",
+            description: "Get what is on the user's iPad canvas right now (live, updated as they draw) or their latest Done, whichever is newer, as an image plus note, exact shapes, frames and screenshot context. Call when the user refers to their drawing.",
             inputSchema: [
                 "type": "object",
                 "properties": [

@@ -69,6 +69,34 @@ import ArrakisProtocol
         throw CancellationError()
     }
 
+    @Test func liveUpdatesCoalesceAndKeepOnlyTheNewest() async throws {
+        let rig = try await Self.makeRig()
+        defer { Task { await rig.client.stop(); await rig.host.stop() } }
+        await rig.client.setPairing(rig.pairing)
+        await rig.client.start()
+        try await Self.eventually("connected") {
+            if case .connected = await rig.client.currentState().connection { return true }
+            return false
+        }
+        let original = try Self.png(400, 300) // shared by every frame, like a base screenshot
+        var last: SnapshotManifest?
+        for i in 0..<8 {
+            let files = ["composite.png": try Self.png(300, 200), "original.png": original]
+            var m = Self.snapshot(files)
+            m.createdAt = Date(timeIntervalSince1970: 1_800_000_000 + Double(i))
+            last = m
+            await rig.client.pushLive(m, files: files)
+        }
+        let liveStore = SnapshotStore.live(rig.storage)
+        try await Self.eventually("newest live frame on Mac") { liveStore.list().first?.snapshotId == last?.snapshotId }
+        #expect(liveStore.list().count <= 2)
+        // Live frames never enter the durable queue or the committed store.
+        #expect(rig.client.store.pending().isEmpty && rig.client.store.history().isEmpty)
+        #expect(SnapshotStore(storage: rig.storage).list().isEmpty)
+        #expect(try liveStore.fileData(last!.snapshotId, name: "original.png") == original)
+        #expect(await rig.client.currentState().liveSyncedAt != nil)
+    }
+
     @Test func snapshotReachesMacAndReadReceiptReturns() async throws {
         let rig = try await Self.makeRig()
         defer { Task { await rig.client.stop(); await rig.host.stop() } }

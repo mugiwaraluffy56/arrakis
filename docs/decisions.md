@@ -9,7 +9,7 @@
 | ADR-05 | Swift 6 strict concurrency, actor-owned services | Deterministic mutation ordering; no I/O on the main thread |
 | ADR-06 | Plain files with atomic writes as storage on both devices; no database in V1 | Data is a list of immutable snapshots; directory listing is the index. Revisit if listing or querying becomes slow |
 | ADR-07 | Single human writer per canvas; agent-sent images are immutable base layers | No CRDT/OT needed |
-| ADR-08 | **Done** is the only commit point; drafts stay on the iPad | No live draft sync, no model call per stroke, agent never sees half-finished ink by default |
+| ADR-08 | **Live canvas**: the open canvas streams to the Mac while the user draws; **Done** saves a durable, receipted version | The agent sees what is on the iPad when it calls `get_sketch`, no Done needed (decided 2026-12-23 after device testing). Still pull-only: no model call per stroke, nothing wakes the agent. Live frames are newest-wins and memory-only on the iPad; only Done enters history |
 | ADR-09 | Pull-only MCP stdio server is the sole agent integration | Works identically in Codex, Claude Code and any MCP client that supports image results; the user's prompt is the trigger |
 | ADR-10 | MCP server and Mac host share a storage directory instead of an IPC protocol | Host is the only writer of `snapshots/`, MCP server the only writer of `outbox/`; no socket protocol to version |
 | ADR-11 | At-least-once delivery with idempotent, content-hashed commits | Network retries are safe; duplicates collapse by snapshot ID |
@@ -23,7 +23,7 @@
 | Old ID (v1.0) | Was | Replaced by |
 |---|---|---|
 | ADR-06 | SQLite via GRDB + content-addressed store | ADR-06 plain files |
-| ADR-08 | Separate draft-sync and submission pipelines | ADR-08 Done-only commit |
+| ADR-08 (v2.0) | Done is the only commit point, no live draft sync | ADR-08 live canvas + Done |
 | ADR-09 / ADR-10 | Per-harness MCP bridge over Unix socket + Codex app-server adapter, Claude adapter later | ADR-09 pull-only MCP, ADR-10 shared directory |
 | ADR-11 | Durable agent dispatch with uncertain-delivery reconciliation | Removed; the app never dispatches to an agent |
 | ADR-14 | Local approval of model submission | Removed; the user's own prompt to their agent is the approval |

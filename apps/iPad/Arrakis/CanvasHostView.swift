@@ -10,7 +10,7 @@ enum CanvasTool: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .ink: "Draw"
-        case .rectangle: "Rectangle"
+        case .rectangle: "Box"
         case .arrow: "Arrow"
         case .line: "Line"
         case .measure: "Measure"
@@ -246,6 +246,7 @@ struct CanvasHostView: UIViewRepresentable {
                 parent.onRequest(.measure(from: a, to: b))
             case .frame:
                 let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+                guard r.width >= 24, r.height >= 24 else { return } // stray drag, not a frame
                 let order = (parent.doc.frames.map(\.order).max() ?? -1) + 1
                 let f = FrameInfo(title: parent.doc.isStoryboard ? "State \(order + 1)" : "Frame \(order + 1)",
                                   rect: Renderer.rect(r), order: order,

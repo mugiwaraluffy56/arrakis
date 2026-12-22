@@ -30,6 +30,7 @@ flowchart LR
 snapshots/<snapshotId>/   manifest.json, composite.png, original.png (when annotating an image)
 outbox/<imageId>/         manifest.json, image.png|jpg   (waiting for the iPad)
 sent/<imageId>/           same, after the iPad acknowledged
+live/<snapshotId>/        newest in-progress canvas streamed while drawing (two newest kept)
 incoming/<sha256>[.part]  partial and verified uploads before commit
 reads.jsonl               {snapshotId, readAt} per get_sketch call
 status.json               {hostRunning, ipadConnected, deviceName, pid, updatedAt}

@@ -106,7 +106,7 @@ Each slice ships end-to-end behavior, failure handling and tests, building on th
 
 ## Removed from v1.0
 
-Harness adapters (Codex app-server, Claude SDK), dispatch queue and uncertain-delivery handling, live draft sync, auto-submit and remote mode. The pull-only MCP model makes them unnecessary.
+Harness adapters (Codex app-server, Claude SDK), dispatch queue and uncertain-delivery handling, auto-submit and remote mode. (Live canvas sync came back in v2 as pull-only streaming, ADR-08.) The pull-only MCP model makes them unnecessary.
 
 ## Issue template
 

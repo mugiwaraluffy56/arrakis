@@ -32,7 +32,7 @@ import Testing
 
     static func commit(_ storage: ArrakisStorage, base: BaseImageInfo? = nil, project: String? = nil,
                        shapes: [Shape]? = nil, inkRegions: [Rect]? = nil, frames: [FrameInfo]? = nil,
-                       intent: String? = nil, createdAt: Date = Date()) throws -> SnapshotManifest {
+                       intent: String? = nil, createdAt: Date = Date(), live: Bool = false) throws -> SnapshotManifest {
         let composite = try png(200, 100)
         var files = ["composite.png": composite]
         if base != nil { files["original.png"] = try png(400, 200) }
@@ -43,7 +43,7 @@ import Testing
         let dir = try tempDir()
         var urls: [String: URL] = [:]
         for (n, d) in files { let u = dir.appendingPathComponent(n); try d.write(to: u); urls[n] = u }
-        try SnapshotStore(storage: storage).commit(m, files: urls)
+        try (live ? SnapshotStore.live(storage) : SnapshotStore(storage: storage)).commit(m, files: urls)
         return m
     }
 
@@ -139,6 +139,27 @@ import Testing
         #expect(pending[0].elements?.first?.selector == "#a")
         #expect(throws: (any Error).self) { try tools.sendToIPad(SendToIPadArgs(path: "/etc/passwd")) }
         #expect(throws: (any Error).self) { try tools.sendToIPad(SendToIPadArgs(path: "relative.png")) }
+    }
+
+    @Test func liveCanvasIsReturnedWhenNewerThanLastDone() throws {
+        let (storage, tools) = try setup()
+        let done = try Self.commit(storage, createdAt: Date(timeIntervalSinceNow: -60))
+        let live = try Self.commit(storage, createdAt: Date(timeIntervalSinceNow: -2), live: true)
+        let text = try tools.getSketch(GetSketchArgs()).content.compactMap(\.textValue).joined()
+        #expect(text.contains("LIVE canvas"))
+        #expect(text.contains(try SnapshotStore.live(storage).directory(for: live.snapshotId).path))
+        // Live reads leave no receipt (their IDs are transient).
+        #expect(ReadLog(url: storage.readsLog).firstReads().isEmpty)
+        #expect(try tools.listSketches(ListSketchesArgs()).content.compactMap(\.textValue).joined().contains("Live canvas"))
+
+        // A newer Done wins over an older live frame, and is receipted.
+        let newer = try Self.commit(storage, createdAt: Date())
+        let text2 = try tools.getSketch(GetSketchArgs()).content.compactMap(\.textValue).joined()
+        #expect(text2.contains(newer.snapshotId) && !text2.contains("LIVE"))
+        #expect(ReadLog(url: storage.readsLog).firstReads()[newer.snapshotId.lowercased()] != nil)
+        // Explicit IDs resolve in either store.
+        #expect(try tools.getSketch(GetSketchArgs(snapshot_id: live.snapshotId)).content.compactMap(\.textValue).joined().contains("LIVE"))
+        #expect(try tools.getSketch(GetSketchArgs(snapshot_id: done.snapshotId)).content.compactMap(\.textValue).joined().contains(done.snapshotId))
     }
 
     @Test func projectScopingNeverLeaksOtherProjects() throws {

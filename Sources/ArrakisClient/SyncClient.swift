@@ -17,6 +17,8 @@ public struct ClientState: Sendable, Equatable {
     public var inbox: [InboxItem] = []
     public var projects: [String] = []
     public var uploading: String?
+    /// When the Mac last confirmed the live canvas (nil until the first live update lands this session).
+    public var liveSyncedAt: Date?
     public var lastError: String?
 
     public init() {}
@@ -43,6 +45,12 @@ public actor SyncClient {
     private var deferred: Set<String> = []
     /// Images with a fetch in flight this session, so duplicate announces don't trigger duplicate transfers.
     private var fetching: Set<String> = []
+
+    /// Live canvas: newest render waiting to go, and the one the Mac is currently receiving. Memory only;
+    /// a lost update is simply superseded by the next one.
+    private struct LiveUpdate { var manifest: SnapshotManifest; var files: [String: Data] }
+    private var liveLatest: LiveUpdate?
+    private var liveInFlight: LiveUpdate?
 
     public nonisolated let states: AsyncStream<ClientState>
     private let stateContinuation: AsyncStream<ClientState>.Continuation
@@ -171,6 +179,7 @@ public actor SyncClient {
     private func session(_ c: FramedConnection) async throws {
         deferred = []
         fetching = []
+        liveInFlight = nil
         try await c.send(.hello(Hello(deviceName: deviceName, readsSince: store.latestReadAt())))
         let pinger = Task {
             while !Task.isCancelled {
@@ -200,6 +209,7 @@ public actor SyncClient {
                     publish()
                     try await uploadNextPending(c)
                     try await resumeDownloads(c)
+                    try await sendLiveIfIdle(c)
                     continue
                 }
                 try await handle(message, conn: c)
@@ -211,6 +221,12 @@ public actor SyncClient {
         switch message {
         case .snapshotNeed(let need):
             try await sendChunks(need, conn: c)
+        case .snapshotAck(let ack) where ack.snapshotId == liveInFlight?.manifest.snapshotId:
+            if liveLatest?.manifest.snapshotId == ack.snapshotId { liveLatest = nil }
+            liveInFlight = nil
+            state.liveSyncedAt = Date()
+            publish()
+            try await sendLiveIfIdle(c)
         case .snapshotAck(let ack):
             try store.markAcked(ack.snapshotId, at: ack.receivedAt)
             state.uploading = nil
@@ -227,7 +243,11 @@ public actor SyncClient {
             break
         case .error(let e):
             state.lastError = e.message
-            if let id = e.correlationId, id == state.uploading {
+            if let id = e.correlationId, id == liveInFlight?.manifest.snapshotId {
+                // A rejected live frame is dropped; the next stroke sends a fresh one.
+                liveInFlight = nil
+                try await sendLiveIfIdle(c)
+            } else if let id = e.correlationId, id == state.uploading {
                 // Offer-scoped failure: unblock the queue. Permanent errors are never resent automatically;
                 // retryable ones wait for the next session.
                 if e.retryable { deferred.insert(id) } else { conflicted.insert(id) }
@@ -256,6 +276,23 @@ public actor SyncClient {
         }
     }
 
+    /// Streams the current canvas to the Mac while the user draws. Only the newest update is kept;
+    /// at most one is in flight, so a slow link sends fewer, fresher frames instead of queueing.
+    public func pushLive(_ manifest: SnapshotManifest, files: [String: Data]) async {
+        liveLatest = LiveUpdate(manifest: manifest, files: files)
+        guard let c = conn, case .connected = state.connection else { return }
+        do { try await sendLiveIfIdle(c) } catch { state.lastError = "Live sync: \(error.localizedDescription)"; publish() }
+    }
+
+    private func sendLiveIfIdle(_ c: FramedConnection) async throws {
+        guard liveInFlight == nil, let next = liveLatest else { return }
+        liveInFlight = next
+        let refs = next.manifest.files.sorted(by: { $0.key < $1.key }).map { name, hash in
+            FileRef(name: name, sha256: hash, size: next.files[name]?.count ?? 0)
+        }
+        try await c.send(.snapshotOffer(SnapshotOffer(manifest: next.manifest, files: refs, live: true)))
+    }
+
     private func uploadNextPending(_ c: FramedConnection) async throws {
         guard state.uploading == nil,
               let next = store.pending().first(where: { !conflicted.contains($0.id) && !deferred.contains($0.id) }) else { return }
@@ -271,6 +308,24 @@ public actor SyncClient {
     }
 
     private func sendChunks(_ need: SnapshotNeed, conn c: FramedConnection) async throws {
+        if let live = liveInFlight, live.manifest.snapshotId == need.snapshotId {
+            for entry in need.files {
+                guard let name = live.manifest.files.first(where: { $0.value == entry.sha256 })?.key,
+                      let data = live.files[name] else { throw ProtocolError.invalid("Mac asked for an unknown live file") }
+                guard entry.offset >= 0, entry.offset <= data.count else { throw ProtocolError.invalid("need offset") }
+                if data.isEmpty {
+                    try await c.send(try Chunk(hash: entry.sha256, offset: 0, total: 0, data: Data()).frame())
+                }
+                var offset = entry.offset
+                while offset < data.count {
+                    let end = min(offset + FrameLimits.maxChunkData, data.count)
+                    try await c.send(try Chunk(hash: entry.sha256, offset: offset, total: data.count,
+                                               data: data.subdata(in: offset..<end)).frame())
+                    offset = end
+                }
+            }
+            return
+        }
         let pending = store.pending().first { $0.id == need.snapshotId }
         guard let item = pending else { return }
         for entry in need.files {

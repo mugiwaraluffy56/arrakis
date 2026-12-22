@@ -36,7 +36,7 @@ Dates are ISO 8601 UTC with exactly three fractional digits (`2026-12-22T18:00:0
 |---|---|---|
 | `hello` | iPad → Mac | `protocolVersion`, `deviceName`, `readsSince` (newest read receipt the iPad has) |
 | `hello.ok` | Mac → iPad | `protocolVersion`, `hostName`, `projects` |
-| `snapshot.offer` | iPad → Mac | `manifest`, `files[{name, sha256, size}]` |
+| `snapshot.offer` | iPad → Mac | `manifest`, `files[{name, sha256, size}]`, `live` (true: in-progress canvas, stored in `live/`, newest wins, at most one in flight) |
 | `snapshot.need` | Mac → iPad | `snapshotId`, `files[{sha256, offset}]` still missing |
 | `snapshot.ack` | Mac → iPad | `snapshotId`, `receivedAt`; sent only after the snapshot directory was renamed into place |
 | `snapshot.read` | Mac → iPad | `snapshotId`, `readAt` (an agent called `get_sketch`) |

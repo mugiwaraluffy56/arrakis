@@ -44,7 +44,11 @@ public struct HelloOK: Codable, Sendable, Equatable {
 public struct SnapshotOffer: Codable, Sendable, Equatable {
     public var manifest: SnapshotManifest
     public var files: [FileRef]
-    public init(manifest: SnapshotManifest, files: [FileRef]) { self.manifest = manifest; self.files = files }
+    /// True for a live (in-progress) canvas update: newest wins, not durable on the iPad, stored in `live/`.
+    public var live: Bool?
+    public init(manifest: SnapshotManifest, files: [FileRef], live: Bool? = nil) {
+        self.manifest = manifest; self.files = files; self.live = live
+    }
 }
 
 public struct NeedEntry: Codable, Sendable, Equatable {

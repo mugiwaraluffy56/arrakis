@@ -19,6 +19,8 @@ public struct ArrakisStorage: Sendable {
     public var outbox: URL { root.appendingPathComponent("outbox", isDirectory: true) }
     public var sent: URL { root.appendingPathComponent("sent", isDirectory: true) }
     public var incoming: URL { root.appendingPathComponent("incoming", isDirectory: true) }
+    /// Latest in-progress canvas streamed from the iPad while the user draws (live mode).
+    public var live: URL { root.appendingPathComponent("live", isDirectory: true) }
     public var readsLog: URL { root.appendingPathComponent("reads.jsonl") }
     public var statusFile: URL { root.appendingPathComponent("status.json") }
     public var projectsFile: URL { root.appendingPathComponent("projects.json") }
@@ -27,7 +29,7 @@ public struct ArrakisStorage: Sendable {
     public func prepare() throws {
         let fm = FileManager.default
         try fm.ensureDirectory(root, permissions: 0o700)
-        for dir in [snapshots, outbox, sent, incoming] {
+        for dir in [snapshots, outbox, sent, incoming, live] {
             try fm.ensureDirectory(dir)
             AtomicFile.cleanLeftovers(in: dir)
         }
@@ -51,9 +53,24 @@ public enum CommitOutcome: Equatable, Sendable {
 
 public struct SnapshotStore: Sendable {
     public let storage: ArrakisStorage
+    /// Directory holding one subdirectory per snapshot: `snapshots/` (committed) or `live/` (in-progress canvas).
+    public let base: URL
     public static let maxNoteLength = 10_000
 
-    public init(storage: ArrakisStorage) { self.storage = storage }
+    public init(storage: ArrakisStorage) { self.storage = storage; self.base = storage.snapshots }
+
+    /// The live store: same layout, keeps only the newest few in-progress canvases.
+    public static func live(_ storage: ArrakisStorage) -> SnapshotStore { SnapshotStore(storage: storage, base: storage.live) }
+
+    private init(storage: ArrakisStorage, base: URL) { self.storage = storage; self.base = base }
+
+    /// Deletes all but the `keep` newest entries. Keeping more than one lets a concurrent reader finish
+    /// with the previous version while a new one is published.
+    public func prune(keep: Int) {
+        for m in list().dropFirst(keep) {
+            if let dir = try? directory(for: m.snapshotId) { try? FileManager.default.removeItem(at: dir) }
+        }
+    }
 
     public func validate(_ m: SnapshotManifest) throws {
         guard m.schema <= manifestSchemaVersion else { throw ArrakisError.schema("snapshot schema \(m.schema)") }
@@ -75,7 +92,7 @@ public struct SnapshotStore: Sendable {
 
     public func directory(for id: String) throws -> URL {
         guard isValidID(id) else { throw ArrakisError.invalidID(id) }
-        return storage.snapshots.appendingPathComponent(id.lowercased(), isDirectory: true)
+        return base.appendingPathComponent(id.lowercased(), isDirectory: true)
     }
 
     /// Commits a snapshot whose files are at `files` (name → local URL). Verifies every hash,
@@ -92,7 +109,7 @@ public struct SnapshotStore: Sendable {
         guard Set(files.keys) == Set(manifest.files.keys) else {
             throw ArrakisError.conflict("file set does not match manifest")
         }
-        let staging = try AtomicFile.makeStaging(in: storage.snapshots)
+        let staging = try AtomicFile.makeStaging(in: base)
         do {
             for (name, src) in files {
                 let actual = try sha256Hex(fileAt: src)
@@ -146,7 +163,7 @@ public struct SnapshotStore: Sendable {
 
     /// Newest first. Skips unreadable directories rather than failing the whole listing.
     public func list(project: String? = nil, includeUntagged: Bool = true) -> [SnapshotManifest] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: storage.snapshots.path)) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
         return names.filter { !$0.hasPrefix(".") }
             .compactMap { try? load($0) }
             .filter { m in

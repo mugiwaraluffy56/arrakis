@@ -19,6 +19,11 @@ final class AppModel {
     let canvasStore: CanvasStore
     private let keychain = KeychainStore(service: "dev.arrakis.pad")
     private var observeTask: Task<Void, Never>?
+    /// Downloaded inbox IDs already seen, so only images arriving while the app runs open automatically.
+    private var knownDownloads: Set<String>?
+    private var liveTask: Task<Void, Never>?
+    /// Decoded base image and its PNG bytes for the canvas being streamed, so each live frame doesn't re-read disk.
+    private var liveBase: (id: String, image: UIImage?, png: Data?)?
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -47,8 +52,21 @@ final class AppModel {
         }
         await link.setPairing(pairing)
         observeTask = Task { [weak self, link] in
-            for await s in link.states { self?.sync = s }
+            for await s in link.states { self?.receive(s) }
         }
+    }
+
+    private func receive(_ s: ClientState) {
+        let downloaded = Set(s.inbox.filter(\.isDownloaded).map(\.id))
+        if let known = knownDownloads,
+           let fresh = s.inbox.filter({ downloaded.subtracting(known).contains($0.id) && $0.openedAt == nil && $0.canvasId == nil })
+               .max(by: { $0.manifest.createdAt < $1.manifest.createdAt }) {
+            // The agent just sent this: put it on screen right away (newest only if several land together).
+            sync = s
+            openForReview(fresh)
+        }
+        knownDownloads = downloaded
+        sync = s
     }
 
     func foreground() async { await link.start() }
@@ -184,14 +202,19 @@ final class AppModel {
                            exportRect: rect, scale: scale)
     }
 
-    /// Freezes the snapshot locally (durable "Saved on iPad"), then the sync client uploads it.
-    func commit(_ doc: CanvasDocument, drawing: PKDrawing, preview: DonePreview, note: String,
-                frameId: String?, project: String?) async -> Bool {
-        var files: [String: Data] = ["composite.png": preview.png]
-        if doc.base != nil, let original = canvasStore.baseImageData(doc) {
-            files["original.png"] = (try? ImageTools.inspect(original).mimeType == "image/png") == true
-                ? original : (try? ImageTools.pngData(ImageTools.decodeOriented(original))) ?? original
-        }
+    /// Original screenshot as PNG (the format `get_sketch` returns), converted once if it was imported as JPEG.
+    private static func originalPNG(_ data: Data?) -> Data? {
+        guard let data else { return nil }
+        return (try? ImageTools.inspect(data).mimeType == "image/png") == true
+            ? data : (try? ImageTools.pngData(ImageTools.decodeOriented(data))) ?? data
+    }
+
+    /// Manifest + payload for a rendered canvas. Shared by Done (durable) and live streaming.
+    nonisolated static func snapshot(_ doc: CanvasDocument, drawing: PKDrawing, png: Data, exportRect: Rect, scale: Double,
+                                     original: Data?, note: String, frameId: String?, project: String?)
+        -> (manifest: SnapshotManifest, files: [String: Data]) {
+        var files: [String: Data] = ["composite.png": png]
+        if doc.base != nil, let original { files["original.png"] = original }
         var shapes = doc.shapes
         // Shapes inside a frame belong to that frame's group.
         for i in shapes.indices where shapes[i].group == nil {
@@ -199,11 +222,47 @@ final class AppModel {
         }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let manifest = SnapshotManifest(
-            note: trimmedNote.isEmpty ? nil : trimmedNote, canvas: doc.size, exportRect: preview.exportRect,
-            exportScale: preview.scale, replyTo: doc.replyTo, project: project, base: doc.base,
+            note: trimmedNote.isEmpty ? nil : trimmedNote, canvas: doc.size, exportRect: exportRect,
+            exportScale: scale, replyTo: doc.replyTo, project: project, base: doc.base,
             shapes: shapes.isEmpty ? nil : shapes, inkRegions: Renderer.inkRegions(drawing),
             frames: doc.frames.isEmpty ? nil : doc.frames, selectedFrameId: frameId,
             intent: doc.intent, files: files.mapValues(sha256Hex))
+        return (manifest, files)
+    }
+
+    /// Live mode: renders the whole canvas off the main thread and streams it to the Mac. Newest wins;
+    /// a render still running for an older state is cancelled.
+    func pushLive(_ doc: CanvasDocument, drawing: PKDrawing) {
+        guard pairing != nil else { return }
+        guard !drawing.strokes.isEmpty || !doc.shapes.isEmpty || !doc.frames.isEmpty || doc.base != nil else { return }
+        if liveBase?.id != doc.id {
+            let data = canvasStore.baseImageData(doc)
+            liveBase = (doc.id, data.flatMap(UIImage.init(data:)), Self.originalPNG(data))
+        }
+        let baseImage = liveBase?.image, original = liveBase?.png
+        liveTask?.cancel()
+        liveTask = Task.detached(priority: .userInitiated) { [link] in
+            let rect = Renderer.contentRect(doc, drawing: drawing)
+            let scale = Renderer.exportScale(doc, rect: rect)
+            let png = Renderer.renderPNG(doc, drawing: drawing, baseImage: baseImage, exportRect: rect, scale: scale)
+            guard !Task.isCancelled else { return }
+            let snap = AppModel.snapshot(doc, drawing: drawing, png: png, exportRect: rect, scale: scale, original: original,
+                                         note: doc.note, frameId: nil, project: doc.project)
+            await link.pushLive(snap.manifest, files: snap.files)
+        }
+    }
+
+    var isLive: Bool {
+        guard isConnected, let t = sync.liveSyncedAt else { return false }
+        return Date().timeIntervalSince(t) < 120
+    }
+
+    /// Freezes the snapshot locally (durable "Saved on iPad"), then the sync client uploads it.
+    func commit(_ doc: CanvasDocument, drawing: PKDrawing, preview: DonePreview, note: String,
+                frameId: String?, project: String?) async -> Bool {
+        let (manifest, files) = Self.snapshot(doc, drawing: drawing, png: preview.png, exportRect: preview.exportRect,
+                                              scale: preview.scale, original: Self.originalPNG(canvasStore.baseImageData(doc)),
+                                              note: note, frameId: frameId, project: project)
         do {
             try await link.commit(manifest, files: files)
             var updated = doc

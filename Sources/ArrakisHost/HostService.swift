@@ -20,6 +20,7 @@ public struct HostState: Sendable, Equatable {
 public actor HostService {
     public let storage: ArrakisStorage
     private let snapshots: SnapshotStore
+    private let live: SnapshotStore
     private let outbox: OutboxStore
     private let reads: ReadLog
     private let assembler: ChunkAssembler
@@ -49,6 +50,9 @@ public actor HostService {
         var announcedReads: Set<String> = []
         var sending: Set<String> = []
         var refetch: [String: ImageFetch] = [:]
+        /// Blobs of the last live canvas, kept in `incoming/` so unchanged files (e.g. the base screenshot)
+        /// are not re-uploaded on every stroke.
+        var liveHashes: Set<String> = []
         var readsSince: Date?
         var task: Task<Void, Never>?
         var lastFrameAt = Date()
@@ -59,6 +63,7 @@ public actor HostService {
                 pollInterval: Duration = .seconds(1)) {
         self.storage = storage
         self.snapshots = SnapshotStore(storage: storage)
+        self.live = SnapshotStore.live(storage)
         self.outbox = OutboxStore(storage: storage)
         self.reads = ReadLog(url: storage.readsLog)
         self.assembler = ChunkAssembler(dir: storage.incoming)
@@ -279,6 +284,12 @@ public actor HostService {
               byName.allSatisfy({ m.files[$0.key] == $0.value.sha256 && $0.value.size >= 0 && $0.value.size <= ImageLimits.maxBytes }) else {
             throw ProtocolError.invalid("offer files do not match manifest")
         }
+        if offer.live == true {
+            // Live updates have fresh IDs and newest wins; no duplicate/conflict handling needed.
+            s.offers[m.snapshotId] = offer
+            try await requestMissingOrCommit(m.snapshotId, in: s)
+            return
+        }
         if snapshots.exists(m.snapshotId) {
             // Duplicate after a lost ACK: identical content gets the original receipt.
             let existing = try snapshots.load(m.snapshotId)
@@ -333,14 +344,26 @@ public actor HostService {
         let m = offer.manifest
         var urls: [String: URL] = [:]
         for f in offer.files { urls[f.name] = try assembler.completeURL(f.sha256) }
-        try snapshots.commit(m, files: urls)
+        let isLive = offer.live == true
+        try (isLive ? live : snapshots).commit(m, files: urls)
         s.offers[m.snapshotId] = nil
-        // Blobs are copied into the snapshot; drop them unless another pending offer needs them.
+        // Blobs are copied into the snapshot; drop them unless another pending offer (or the live canvas) needs them.
         let stillNeeded = Set(s.offers.values.flatMap { $0.files.map(\.sha256) })
-        for f in offer.files where !stillNeeded.contains(f.sha256) { assembler.remove(f.sha256) }
+        if isLive {
+            let current = Set(offer.files.map(\.sha256))
+            for h in s.liveHashes.subtracting(current).subtracting(stillNeeded) { assembler.remove(h) }
+            s.liveHashes = current
+            live.prune(keep: 2)
+        } else {
+            for f in offer.files where !stillNeeded.contains(f.sha256) && !s.liveHashes.contains(f.sha256) {
+                assembler.remove(f.sha256)
+            }
+        }
         try await s.conn.send(.snapshotAck(SnapshotAck(snapshotId: m.snapshotId, receivedAt: Date())))
-        state.lastSnapshot = m
-        publish()
+        if !isLive {
+            state.lastSnapshot = m
+            publish()
+        }
     }
 
     // MARK: Image delivery

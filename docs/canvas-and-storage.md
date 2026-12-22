@@ -36,7 +36,7 @@ Freehand meaning is inferred by the model's vision, not asserted. Typed labels l
 
 ## Snapshot package
 
-Created on the iPad when the user taps Done and confirms the preview; immutable afterward. `SnapshotManifest` in `Sources/ArrakisCore/Models.swift`.
+Created on the iPad when the user taps Done and confirms the preview; immutable afterward. While the user draws, the same manifest shape is rendered for the whole canvas (debounced 350 ms, at least every 1.5 s) and streamed as a live update; live frames are not stored on the iPad. `SnapshotManifest` in `Sources/ArrakisCore/Models.swift`.
 
 ```json
 {

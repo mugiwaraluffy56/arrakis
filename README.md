@@ -2,7 +2,7 @@
 
 Draw on your iPad, and your coding agent sees it. Your agent can send screenshots back to the iPad for you to mark up.
 
-- **iPad app**: native PencilKit canvas. Draw, tap **Done**, and the sketch goes to your Mac.
+- **iPad app**: native PencilKit canvas. What you draw streams live to your Mac; **Done** saves a version.
 - **Mac menu bar app**: pairs with the iPad over your local network (TLS with a key from a QR code) and stores sketches.
 - **`arrakis-mcp`**: an MCP server for Claude Code, Codex or any MCP client, with three tools: `get_sketch`, `send_to_ipad` and `list_sketches`.
 
@@ -28,14 +28,14 @@ On the Mac, open the menu bar icon and choose **Pair iPad…**. On the iPad, go 
 
 ## Use
 
-1. Sketch on the iPad and tap **Done**. Check the preview, then tap **Send**.
-2. Tell your agent "implement my sketch". It calls `get_sketch`.
+1. Sketch on the iPad. The status bar shows **Live** while the canvas streams to your Mac.
+2. Tell your agent "implement my sketch". It calls `get_sketch` and sees the canvas as it is now. (Optional: **Done** saves a version that shows up in History with a read receipt.)
 3. The agent can capture the page:
    ```bash
    node integrations/playwright/capture.mjs --url http://localhost:3000 --out /abs/shot.png
    ```
-   It then calls `send_to_ipad`. The screenshot appears in the iPad inbox.
-4. Mark up the screenshot, tap **Done**, and tell the agent "check it out".
+   It then calls `send_to_ipad`. The screenshot opens on the iPad.
+4. Mark it up and tell the agent "check it out".
 
 ## Develop
 

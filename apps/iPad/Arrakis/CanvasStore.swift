@@ -4,6 +4,15 @@ import PencilKit
 
 /// Editable canvas on the iPad. Ink lives separately as PencilKit data (`drawing.data`).
 struct CanvasDocument: Codable, Identifiable, Hashable {
+    /// Everything that changes the rendered canvas (viewport and timestamps excluded); drives live sync.
+    var liveContent: CanvasDocument {
+        var d = self
+        d.zoom = nil
+        d.offset = nil
+        d.updatedAt = .distantPast
+        return d
+    }
+
     var id: String
     var title: String
     var createdAt: Date

@@ -14,11 +14,10 @@
 ### B. Agent → iPad → agent (review)
 
 1. The agent captures a screenshot (e.g. Playwright) and calls `send_to_ipad` with the image file and an optional message. The tool returns at once; the agent finishes its reply.
-2. The iPad downloads the image in the background and shows it in its inbox with the message and an unread badge. It never steals focus from the current canvas.
-3. User taps it. The image opens as a locked base layer at its native aspect ratio, with an empty ink layer on top.
-4. User circles, crosses out, draws replacements and writes notes, then taps **Done**.
-5. User prompts the agent: "check it out". The agent calls `get_sketch` and receives the annotated composite, and the original when requested, in the same coordinate system.
-6. The new snapshot records which sent image it answers (`replyTo`), so history shows before/after pairs.
+2. The iPad downloads the image and opens it right away as a locked base layer at its native aspect ratio, with an empty ink layer on top (also listed in the Inbox).
+3. User circles, crosses out, draws replacements and writes notes. The canvas streams live to the Mac; **Done** is optional and saves a receipted version.
+4. User prompts the agent: "check it out". The agent calls `get_sketch` and receives the annotated composite, and the original when requested, in the same coordinate system.
+5. The new snapshot records which sent image it answers (`replyTo`), so history shows before/after pairs.
 
 ### C. Mac → iPad without an agent
 
