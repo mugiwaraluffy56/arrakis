@@ -33,7 +33,7 @@ Start each agent's MCP server with `--project <tag>`. Tags are announced to the 
 
 ## iPad information architecture
 
-- **Canvas** (home): full-screen infinite dot-grid canvas. Top bar: Arrakis mark, canvas menu (switch, new sketch/storyboard, import, rename, steps, delete), Mac/Live status, Inbox/History/Settings. Floating undo/redo and zoom pills, a left tool rail, a bottom note bar (import, note for the agent, **Done**). Quiet monochrome chrome on warm paper `#fbfbf9`, DM Sans, light appearance; color only where it means something (status dot, unread dot, ink, errors). The status chip opens connection details (Mac, live state, last send, queue, project).
+- **Canvas** (home): full-screen infinite dot-grid canvas. Top bar: Arrakis mark, canvas menu (switch, new sketch/storyboard, import, rename, steps, delete), Mac/Live status chip, Inbox, and a ⋯ menu (History, Settings). Floating: a left rail (undo/redo, tools, color, width), a bottom note bar (import, note for the agent, **Done**) and a zoom chip (tap to fit, hold for steps; pinch to zoom). Quiet monochrome chrome on warm paper `#fbfbf9`, DM Sans, light appearance; color only where it means something (status dot, unread dot, ink, errors). The status chip opens connection details (Mac, live state, last send, queue, project).
 - **Inbox**: images sent by the agent, newest first, unread badge. Tapping one opens it as a review canvas.
 - **History**: committed snapshots and sent images, paired by `replyTo`.
 - **Settings**: pairing, storage usage, export/clear.
@@ -41,7 +41,7 @@ Start each agent's MCP server with `--project <tag>`. Tags are announced to the 
 Rules:
 
 - No sidebar: Inbox, History and Settings open as sheets; opening an inbox image closes the sheet. Content and zoom survive rotation.
-- Tools: PencilKit ink only (pencil, marker, eraser, lasso, pan; system color picker; per-tool width presets plus a slider, remembered across canvases), Pencil double-tap per system setting, undo/redo, zoom −/+/fit. No shape, text or frame tools (removed 2026-12-23 after device testing: ink is faster and clearer). The note bar edits the canvas note live; the Done sheet can still change it.
+- Tools: PencilKit ink only (pencil, marker, eraser, lasso, pan; system color picker; per-tool width presets plus a slider, remembered across canvases), Pencil double-tap per system setting, undo/redo, zoom chip. No shape, text or frame tools (removed 2026-12-23 after device testing: ink is faster and clearer). The note bar edits the canvas note live; the Done sheet can still change it.
 - Review canvas: locked base image, independent ink layer, original/annotated toggle.
 - **Done** shows a preview of the exact image the agent will see.
 - Status distinguishes *Saved on iPad*, *Sending*, *On Mac*. Never claims the agent has seen anything until the agent actually read it (`readAt` from the Mac).

@@ -117,8 +117,14 @@ struct CanvasScreen: View {
                 }
             }
             .accessibilityLabel(app.sync.unreadCount > 0 ? "Inbox, \(app.sync.unreadCount) unread" : "Inbox")
-            Button { actions.show(.history) } label: { Image(systemName: "clock") }.accessibilityLabel("History")
-            Button { actions.show(.settings) } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
+            Menu {
+                Button("History", systemImage: "clock") { actions.show(.history) }
+                Button("Settings", systemImage: "gearshape") { actions.show(.settings) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Theme.secondaryInk)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("More")
         }
         .buttonStyle(IconButtonStyle(size: 17, color: Theme.secondaryInk))
         .padding(.leading, 20)
@@ -194,29 +200,14 @@ struct CanvasScreen: View {
 
     // MARK: Floating controls
 
+    /// Only two floating pieces: the tool rail on the left and the note bar (with a small zoom chip) at the bottom.
     private var overlays: some View {
         ZStack {
-            VStack {
-                HStack(alignment: .top) {
-                    undoPill
-                    Spacer()
-                    zoomPill
-                }
-                Spacer()
-                HStack(alignment: .bottom) {
-                    newMenu
-                    Spacer()
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
-            .padding(.bottom, 28)
-
             HStack {
                 toolRail
                 Spacer()
             }
-            .padding(.leading, 24)
+            .padding(.leading, 20)
 
             VStack(spacing: 12) {
                 Spacer()
@@ -229,44 +220,61 @@ struct CanvasScreen: View {
                 }
                 noteBar
             }
-            .padding(.bottom, 26)
+            .padding(.bottom, 24)
             .animation(.easeOut(duration: 0.2), value: toast)
+
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    zoomChip
+                }
+            }
+            .padding(.trailing, 20)
+            .padding(.bottom, 30)
+            .opacity(noteFocused ? 0 : 1) // the keyboard lifts the note bar next to it
         }
+        .background(shortcuts)
     }
 
-    private var undoPill: some View {
-        HStack(spacing: 0) {
+    /// Keyboard shortcuts for actions that have no always-visible button.
+    private var shortcuts: some View {
+        Group {
+            Button("Zoom in") { controller.zoom(by: 1.25) }.keyboardShortcut("=", modifiers: .command)
+            Button("Zoom out") { controller.zoom(by: 1 / 1.25) }.keyboardShortcut("-", modifiers: .command)
+            Button("Zoom to fit") { controller.zoomToFit() }.keyboardShortcut("0", modifiers: .command)
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    /// Pinch to zoom; tap the chip to fit, hold it for steps.
+    private var zoomChip: some View {
+        Menu {
+            Button("Zoom in", systemImage: "plus.magnifyingglass") { controller.zoom(by: 1.25) }
+            Button("Zoom out", systemImage: "minus.magnifyingglass") { controller.zoom(by: 1 / 1.25) }
+            Button("Actual size", systemImage: "1.magnifyingglass") { controller.zoom(by: 1 / max(controller.zoomScale, 0.01)) }
+        } label: {
+            Text("\(Int((controller.zoomScale * 100).rounded()))%").font(Theme.font(13)).monospacedDigit()
+                .foregroundStyle(Theme.secondaryInk)
+                .frame(minWidth: 52, minHeight: 36)
+        } primaryAction: {
+            controller.zoomToFit()
+        }
+        .floatingCard(radius: 12)
+        .accessibilityLabel("Zoom \(Int((controller.zoomScale * 100).rounded())) percent")
+        .accessibilityHint("Tap to fit. Hold for zoom steps.")
+    }
+
+    private var toolRail: some View {
+        VStack(spacing: 2) {
             Button { controller.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                 .keyboardShortcut("z", modifiers: .command).accessibilityLabel("Undo")
                 .disabled(!controller.canUndo)
             Button { controller.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                 .keyboardShortcut("z", modifiers: [.command, .shift]).accessibilityLabel("Redo")
                 .disabled(!controller.canRedo)
-        }
-        .buttonStyle(IconButtonStyle())
-        .floatingCard()
-    }
-
-    private var zoomPill: some View {
-        HStack(spacing: 0) {
-            Button { controller.zoom(by: 1 / 1.25) } label: { Image(systemName: "minus") }
-                .keyboardShortcut("-", modifiers: .command).accessibilityLabel("Zoom out")
-            Button { controller.zoomToFit() } label: {
-                Text("\(Int((controller.zoomScale * 100).rounded()))%").font(Theme.font(14)).monospacedDigit()
-                    .frame(minWidth: 48)
-            }
-            .keyboardShortcut("0", modifiers: .command)
-            .accessibilityLabel("Zoom \(Int((controller.zoomScale * 100).rounded())) percent")
-            .accessibilityHint("Zoom to fit")
-            Button { controller.zoom(by: 1.25) } label: { Image(systemName: "plus") }
-                .keyboardShortcut("=", modifiers: .command).accessibilityLabel("Zoom in")
-        }
-        .buttonStyle(IconButtonStyle(size: 16))
-        .floatingCard()
-    }
-
-    private var toolRail: some View {
-        VStack(spacing: 2) {
+            Rectangle().fill(Theme.border).frame(width: 28, height: 1).padding(.vertical, 5)
             ForEach(DrawTool.allCases) { t in
                 Button { controller.select(t) } label: { Image(systemName: t.symbol) }
                     .buttonStyle(IconButtonStyle(size: 20, active: controller.tool == t))
@@ -287,20 +295,9 @@ struct CanvasScreen: View {
             .popover(isPresented: $showWidth, arrowEdge: .leading) { WidthPicker(controller: controller) }
             .accessibilityLabel("Stroke width")
         }
+        .buttonStyle(IconButtonStyle(size: 18))
         .padding(3)
         .floatingCard()
-    }
-
-    private var newMenu: some View {
-        Menu {
-            Button("New sketch", systemImage: "scribble") { flushSave(); app.newCanvas() }
-            Button("New storyboard", systemImage: "film") { flushSave(); app.newCanvas(storyboard: true) }
-        } label: {
-            Image(systemName: "plus").font(.system(size: 19)).foregroundStyle(Theme.ink).frame(width: 44, height: 44)
-        }
-        .floatingCard()
-        .accessibilityLabel("New canvas")
-        .opacity(noteFocused ? 0 : 1) // the keyboard lifts the note bar over it
     }
 
     private var noteBar: some View {
