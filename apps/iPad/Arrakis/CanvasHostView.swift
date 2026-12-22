@@ -297,31 +297,6 @@ enum DrawTool: String, CaseIterable, Identifiable {
     }
 }
 
-struct InkColor: Identifiable, Hashable {
-    let name: String
-    let hex: UInt32
-    var id: UInt32 { hex }
-    var ui: UIColor {
-        UIColor(red: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1)
-    }
-
-    static let palette = [InkColor(name: "Ink", hex: 0x22221f), InkColor(name: "Orange", hex: 0xfa6027),
-                          InkColor(name: "Blue", hex: 0x2563db), InkColor(name: "Green", hex: 0x169567),
-                          InkColor(name: "Purple", hex: 0x8847c4), InkColor(name: "Red", hex: 0xdd3152)]
-}
-
-enum InkWidth: CGFloat, CaseIterable, Identifiable {
-    case thin = 2, medium = 4, thick = 8
-    var id: CGFloat { rawValue }
-    var title: String {
-        switch self {
-        case .thin: "Thin"
-        case .medium: "Medium"
-        case .thick: "Thick"
-        }
-    }
-}
-
 /// Imperative handle the SwiftUI screen uses for tools, undo/redo, zoom and frame edits (shared undo stack with ink).
 @MainActor
 @Observable
@@ -339,14 +314,20 @@ final class CanvasController {
     var zoomScale: CGFloat = 1
     private(set) var tool: DrawTool = .pencil
     private var previousTool: DrawTool = .pencil
-    /// Picking a color or width switches back to the last ink tool, as on paper.
-    var color = InkColor.palette[0] { didSet { resumeInk() } }
-    var width = InkWidth.medium { didSet { resumeInk() } }
     private var previousInk: DrawTool = .pencil
-
-    private func resumeInk() {
-        if tool == .pencil || tool == .marker { applyTool() } else { select(previousInk) }
+    /// Ink color and per-tool widths are remembered across canvases and launches.
+    var color: UIColor = CanvasController.savedColor() {
+        didSet { UserDefaults.standard.set(Self.hex(color), forKey: "inkColor"); resumeInk() }
     }
+    var pencilWidth: CGFloat = CanvasController.savedWidth("pencilWidth", default: 3, type: .pen) {
+        didSet { UserDefaults.standard.set(Double(pencilWidth), forKey: "pencilWidth"); applyTool() }
+    }
+    var markerWidth: CGFloat = CanvasController.savedWidth("markerWidth", default: 16, type: .marker) {
+        didSet { UserDefaults.standard.set(Double(markerWidth), forKey: "markerWidth"); applyTool() }
+    }
+
+    /// The tool whose width the width control edits: the active ink tool, else the last one used.
+    var inkTool: DrawTool { tool == .marker || tool == .pencil ? tool : previousInk }
 
     func select(_ t: DrawTool) {
         guard t != tool else { return }
@@ -359,15 +340,16 @@ final class CanvasController {
     func toggleEraser() { select(tool == .eraser ? previousTool : .eraser) }
     func switchToPrevious() { select(previousTool) }
 
+    /// Picking a color switches back to the last ink tool, as on paper.
+    private func resumeInk() {
+        if tool == .pencil || tool == .marker { applyTool() } else { select(previousInk) }
+    }
+
     func applyTool() {
         guard let canvas else { return }
         switch tool {
-        case .pencil:
-            let range = PKInkingTool.InkType.pen.validWidthRange
-            canvas.tool = PKInkingTool(.pen, color: color.ui, width: min(max(width.rawValue, range.lowerBound), range.upperBound))
-        case .marker:
-            let range = PKInkingTool.InkType.marker.validWidthRange
-            canvas.tool = PKInkingTool(.marker, color: color.ui, width: min(max(width.rawValue * 4, range.lowerBound), range.upperBound))
+        case .pencil: canvas.tool = PKInkingTool(.pen, color: color, width: Self.clamp(pencilWidth, .pen))
+        case .marker: canvas.tool = PKInkingTool(.marker, color: color, width: Self.clamp(markerWidth, .marker))
         case .eraser: canvas.tool = PKEraserTool(.vector)
         case .lasso: canvas.tool = PKLassoTool()
         case .pan: break
@@ -375,6 +357,50 @@ final class CanvasController {
         canvas.drawingGestureRecognizer.isEnabled = tool != .pan
         // Pan tool: one finger (or Pencil) pans. Finger drawing: one finger draws, two pan.
         canvas.panGestureRecognizer.minimumNumberOfTouches = tool == .pan || !fingerDrawing ? 1 : 2
+    }
+
+    static func clamp(_ w: CGFloat, _ type: PKInkingTool.InkType) -> CGFloat {
+        min(max(w, type.validWidthRange.lowerBound), type.validWidthRange.upperBound)
+    }
+
+    private static func savedWidth(_ key: String, default d: CGFloat, type: PKInkingTool.InkType) -> CGFloat {
+        let v = UserDefaults.standard.double(forKey: key)
+        return clamp(v > 0 ? CGFloat(v) : d, type)
+    }
+
+    private static func savedColor() -> UIColor {
+        guard let s = UserDefaults.standard.string(forKey: "inkColor"), let v = UInt32(s, radix: 16) else {
+            return UIColor(red: 0x22 / 255, green: 0x22 / 255, blue: 0x1f / 255, alpha: 1)
+        }
+        return UIColor(red: CGFloat(v >> 24 & 0xff) / 255, green: CGFloat(v >> 16 & 0xff) / 255,
+                       blue: CGFloat(v >> 8 & 0xff) / 255, alpha: CGFloat(v & 0xff) / 255)
+    }
+
+    private static func hex(_ c: UIColor) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let v = [r, g, b, a].reduce(UInt32(0)) { $0 << 8 | UInt32((min(max($1, 0), 1) * 255).rounded()) }
+        return String(v, radix: 16)
+    }
+
+    /// Grows the canvas. Room added on the left/top moves ink and layers by (dx, dy) and scrolls by the same
+    /// amount, so nothing moves on screen.
+    func grow(dx: Double, dy: Double, to size: CanvasSize) {
+        guard let canvas else { return }
+        let z = canvas.zoomScale, offset = canvas.contentOffset
+        mutate { d in
+            d.shift(dx: dx, dy: dy)
+            d.size = size
+        }
+        docSize = CGSize(width: size.width, height: size.height)
+        canvas.contentSize = CGSize(width: size.width * z, height: size.height * z)
+        guard dx != 0 || dy != 0 else { return }
+        canvas.drawing = canvas.drawing.transformed(using: CGAffineTransform(translationX: dx, y: dy))
+        canvas.contentOffset = CGPoint(x: offset.x + dx * z, y: offset.y + dy * z)
+        // shortcut: undo steps recorded before the shift point at the old positions, so they are dropped.
+        // Rare (only after drawing ~2500 pt up or left); keep them by translating undo entries if that bites.
+        canvas.undoManager?.removeAllActions()
+        refreshUndo()
     }
 
     func undo() { canvas?.undoManager?.undo(); refreshUndo() }

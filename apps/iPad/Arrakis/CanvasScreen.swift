@@ -27,6 +27,8 @@ struct CanvasScreen: View {
     @State private var renaming = false
     @State private var newTitle = ""
     @State private var confirmDelete = false
+    @State private var showConnection = false
+    @State private var showWidth = false
     @State private var controller = CanvasController()
     @State private var saveTask: Task<Void, Never>?
     @State private var liveTask: Task<Void, Never>?
@@ -38,9 +40,13 @@ struct CanvasScreen: View {
 
     init(doc: CanvasDocument, store: CanvasStore, actions: RootActions) {
         var doc = doc
-        let drawing = store.loadDrawing(doc.id)
-        // Canvases made before the infinite canvas (or near an edge) get room to grow on open.
-        if let grown = doc.grownSize(inkBounds: drawing.strokes.isEmpty ? nil : drawing.bounds) { doc.size = grown }
+        // Canvases made before the infinite canvas (or with content near an edge) get room on every side.
+        var drawing = store.loadDrawing(doc.id)
+        if let g = doc.growth(inkBounds: drawing.strokes.isEmpty ? nil : drawing.bounds) {
+            doc.shift(dx: g.dx, dy: g.dy)
+            doc.size = g.size
+            if g.dx != 0 || g.dy != 0 { drawing = drawing.transformed(using: CGAffineTransform(translationX: g.dx, y: g.dy)) }
+        }
         _doc = State(initialValue: doc)
         _drawing = State(initialValue: drawing)
         _baseImage = State(initialValue: store.baseImageData(doc).flatMap(UIImage.init(data:)))
@@ -96,44 +102,30 @@ struct CanvasScreen: View {
 
     // MARK: Top bar
 
+    /// Quiet top bar: mark, canvas menu, connection chip and three secondary icons.
     private var topBar: some View {
-        HStack(spacing: 5) {
-            HStack(spacing: 9) {
-                ArrakisMark().frame(width: 37, height: 38)
-                Text("Arrakis").font(Theme.font(23, bold: true)).tracking(-1)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            divider
+        HStack(spacing: 4) {
+            ArrakisMark().frame(width: 26, height: 25).accessibilityLabel("Arrakis")
             titleMenu
             Spacer(minLength: 8)
-            macButton
-            divider
+            connectionChip
             Button { actions.show(.inbox) } label: {
                 Image(systemName: "tray").overlay(alignment: .topTrailing) {
                     if app.sync.unreadCount > 0 {
-                        Text("\(app.sync.unreadCount)").font(Theme.font(12, bold: true)).foregroundStyle(.white)
-                            .padding(.horizontal, 5).frame(minWidth: 19, minHeight: 19)
-                            .background(Capsule().fill(Theme.accent).stroke(.white, lineWidth: 2))
-                            .offset(x: 12, y: -12)
+                        Circle().fill(Theme.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
                     }
                 }
             }
-            .buttonStyle(IconButtonStyle())
             .accessibilityLabel(app.sync.unreadCount > 0 ? "Inbox, \(app.sync.unreadCount) unread" : "Inbox")
-            Button { actions.show(.history) } label: { Image(systemName: "clock.arrow.circlepath") }
-                .buttonStyle(IconButtonStyle()).accessibilityLabel("History")
-            Button { actions.show(.settings) } label: { Image(systemName: "gearshape") }
-                .buttonStyle(IconButtonStyle()).accessibilityLabel("Settings")
+            Button { actions.show(.history) } label: { Image(systemName: "clock") }.accessibilityLabel("History")
+            Button { actions.show(.settings) } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
         }
-        .padding(.horizontal, 22)
-        .frame(height: 64)
-        .background(Color.white.ignoresSafeArea(edges: .top))
+        .buttonStyle(IconButtonStyle(size: 17, color: Theme.secondaryInk))
+        .padding(.leading, 20)
+        .padding(.trailing, 12)
+        .frame(height: 52)
+        .background(Theme.paper.ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Theme.border).frame(width: 1, height: 23).padding(.horizontal, 10)
     }
 
     private var titleMenu: some View {
@@ -159,41 +151,45 @@ struct CanvasScreen: View {
                 Button("Delete canvas…", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(doc.title).font(Theme.font(16)).tracking(-0.3).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+            HStack(spacing: 5) {
+                Text(doc.title).font(Theme.font(15, bold: true)).tracking(-0.2).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.secondaryInk)
             }
             .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
             .frame(minHeight: 44)
-            .frame(maxWidth: 360, alignment: .leading)
+            .frame(maxWidth: 320, alignment: .leading)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Canvas: \(doc.title)")
         .accessibilityHint("Switch, create, rename or delete canvases")
     }
 
-    private var macButton: some View {
+    private var connectionChip: some View {
         let (dot, text): (Color, String) = switch app.sync.connection {
-        case .connected(let name): (Theme.live, app.isLive ? "Live · \(name)" : name)
-        case .connecting: (Color(white: 0.6), "Connecting…")
-        case .offline: (Color(white: 0.6), "Mac offline")
-        case .unpaired: (Theme.accent, "Pair your Mac")
+        case .connected: (Theme.live, app.isLive ? "Live" : "Connected")
+        case .connecting: (Color(white: 0.65), "Connecting")
+        case .offline: (Color(white: 0.65), "Offline")
+        case .unpaired: (Theme.accent, "Not paired")
         }
-        return Button { actions.show(.settings) } label: {
-            HStack(spacing: 8) {
-                Circle().fill(dot).frame(width: 8, height: 8)
-                Image(systemName: "laptopcomputer").font(.system(size: 18))
-                Text(text).font(Theme.font(15)).lineLimit(1)
+        return Button { showConnection = true } label: {
+            HStack(spacing: 6) {
+                Circle().fill(dot).frame(width: 7, height: 7)
+                Text(text).font(Theme.font(13)).foregroundStyle(Theme.secondaryInk)
             }
-            .foregroundStyle(Color(red: 0x48 / 255, green: 0x49 / 255, blue: 0x43 / 255))
             .padding(.horizontal, 10)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .popover(isPresented: $showConnection, arrowEdge: .top) {
+            ConnectionDetails(doc: doc) {
+                showConnection = false
+                actions.show(.settings)
+            }
+        }
         .accessibilityLabel(app.isLive ? "\(app.connectionText). Live: your agent sees this canvas" : app.connectionText)
-        .accessibilityHint("Opens Settings")
+        .accessibilityHint("Shows connection details")
     }
 
     // MARK: Floating controls
@@ -256,54 +252,40 @@ struct CanvasScreen: View {
             Button { controller.zoom(by: 1 / 1.25) } label: { Image(systemName: "minus") }
                 .keyboardShortcut("-", modifiers: .command).accessibilityLabel("Zoom out")
             Button { controller.zoomToFit() } label: {
-                Text("\(Int((controller.zoomScale * 100).rounded()))%").font(Theme.font(15)).monospacedDigit()
-                    .frame(minWidth: 52)
+                Text("\(Int((controller.zoomScale * 100).rounded()))%").font(Theme.font(14)).monospacedDigit()
+                    .frame(minWidth: 48)
             }
             .keyboardShortcut("0", modifiers: .command)
             .accessibilityLabel("Zoom \(Int((controller.zoomScale * 100).rounded())) percent")
             .accessibilityHint("Zoom to fit")
             Button { controller.zoom(by: 1.25) } label: { Image(systemName: "plus") }
                 .keyboardShortcut("=", modifiers: .command).accessibilityLabel("Zoom in")
-            Rectangle().fill(Theme.border).frame(width: 1, height: 23).padding(.horizontal, 2)
-            Button { controller.zoomToFit() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                .accessibilityLabel("Zoom to fit")
         }
-        .buttonStyle(IconButtonStyle())
+        .buttonStyle(IconButtonStyle(size: 16))
         .floatingCard()
     }
 
     private var toolRail: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 2) {
             ForEach(DrawTool.allCases) { t in
-                Button { controller.select(t) } label: { Image(systemName: t.symbol).font(.system(size: 22)) }
-                    .buttonStyle(IconButtonStyle(active: controller.tool == t))
-                    .frame(width: 46, height: 46)
+                Button { controller.select(t) } label: { Image(systemName: t.symbol) }
+                    .buttonStyle(IconButtonStyle(size: 20, active: controller.tool == t))
                     .accessibilityLabel(t.title)
                     .accessibilityAddTraits(controller.tool == t ? .isSelected : [])
             }
-            Rectangle().fill(Theme.border).frame(width: 31, height: 1).padding(.vertical, 5)
-            Menu {
-                Picker("Color", selection: $controller.color) {
-                    ForEach(InkColor.palette) { c in
-                        Label { Text(c.name) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(uiColor: c.ui)) }
-                            .tag(c)
-                    }
-                }
-            } label: {
-                Circle().fill(Color(uiColor: controller.color.ui)).frame(width: 24, height: 24)
-                    .overlay(Circle().stroke(Color(red: 0.87, green: 0.87, blue: 0.85), lineWidth: 1).padding(-4))
-                    .frame(width: 46, height: 46).contentShape(Rectangle())
+            Rectangle().fill(Theme.border).frame(width: 28, height: 1).padding(.vertical, 5)
+            // The system color picker: grid, spectrum, sliders, eyedropper and saved colors.
+            ColorPicker("Ink color", selection: Binding(get: { Color(uiColor: controller.color) },
+                                                        set: { controller.color = UIColor($0) }), supportsOpacity: true)
+                .labelsHidden()
+                .frame(width: 44, height: 44)
+            Button { showWidth = true } label: {
+                let w = controller.inkTool == .marker ? controller.markerWidth : controller.pencilWidth
+                Circle().fill(Theme.ink).frame(width: min(4 + w * 0.6, 22), height: min(4 + w * 0.6, 22))
             }
-            .accessibilityLabel("Color: \(controller.color.name)")
-            Menu {
-                Picker("Width", selection: $controller.width) {
-                    ForEach(InkWidth.allCases) { w in Text(w.title).tag(w) }
-                }
-            } label: {
-                Circle().fill(Theme.ink).frame(width: 4 + controller.width.rawValue * 1.25, height: 4 + controller.width.rawValue * 1.25)
-                    .frame(width: 46, height: 46).contentShape(Rectangle())
-            }
-            .accessibilityLabel("Width: \(controller.width.title)")
+            .buttonStyle(IconButtonStyle())
+            .popover(isPresented: $showWidth, arrowEdge: .leading) { WidthPicker(controller: controller) }
+            .accessibilityLabel("Stroke width")
         }
         .padding(3)
         .floatingCard()
@@ -328,7 +310,7 @@ struct CanvasScreen: View {
                 Button("Import file", systemImage: "folder") { actions.importFile() }
             } label: {
                 Image(systemName: "paperclip").font(.system(size: 19))
-                    .foregroundStyle(Color(red: 0x68 / 255, green: 0x68 / 255, blue: 0x65 / 255))
+                            .foregroundStyle(Theme.secondaryInk)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Import an image to annotate")
@@ -357,7 +339,7 @@ struct CanvasScreen: View {
         .frame(width: 540)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .stroke(noteFocused ? Color(red: 0xdb / 255, green: 0x97 / 255, blue: 0x71 / 255) : Theme.border, lineWidth: 1))
+            .stroke(noteFocused ? Theme.secondaryInk.opacity(0.5) : Theme.border, lineWidth: 1))
         .shadow(color: Color(red: 0.16, green: 0.14, blue: 0.07).opacity(0.06), radius: 9, y: 4)
     }
 
@@ -365,7 +347,7 @@ struct CanvasScreen: View {
 
     private func drawingChanged(_ d: PKDrawing) {
         drawing = d
-        if let grown = doc.grownSize(inkBounds: d.strokes.isEmpty ? nil : d.bounds) { doc.size = grown }
+        if let g = doc.growth(inkBounds: d.strokes.isEmpty ? nil : d.bounds) { controller.grow(dx: g.dx, dy: g.dy, to: g.size) }
         scheduleSave()
         scheduleLive()
     }
@@ -431,6 +413,106 @@ struct CanvasScreen: View {
         } catch {
             app.alert = "Autosave failed: \(error.localizedDescription)"
         }
+    }
+}
+
+/// Stroke width for the current ink tool: presets plus a fine slider, with a live preview in the ink color.
+struct WidthPicker: View {
+    @Bindable var controller: CanvasController
+
+    var body: some View {
+        let marker = controller.inkTool == .marker
+        let type: PKInkingTool.InkType = marker ? .marker : .pen
+        let range = type.validWidthRange
+        let presets: [CGFloat] = marker ? [6, 10, 16, 24, 32] : [1, 2, 3, 5, 8, 12, 18]
+        let width = Binding(get: { marker ? controller.markerWidth : controller.pencilWidth },
+                            set: { if marker { controller.markerWidth = $0 } else { controller.pencilWidth = $0 } })
+        VStack(alignment: .leading, spacing: 14) {
+            Text(marker ? "Marker width" : "Pencil width").font(Theme.font(15, bold: true))
+            Capsule().fill(Color(uiColor: controller.color).opacity(marker ? 0.45 : 1))
+                .frame(width: 200, height: max(1, min(width.wrappedValue, 40)))
+                .frame(height: 44)
+                .accessibilityHidden(true)
+            HStack(spacing: 4) {
+                ForEach(presets.filter { range.contains($0) }, id: \.self) { p in
+                    Button { width.wrappedValue = p } label: {
+                        Circle().fill(Theme.ink).frame(width: min(3 + p * 0.55, 20), height: min(3 + p * 0.55, 20))
+                    }
+                    .buttonStyle(IconButtonStyle(active: abs(width.wrappedValue - p) < 0.25))
+                    .accessibilityLabel("\(Int(p)) points")
+                }
+            }
+            HStack {
+                Slider(value: width, in: range.lowerBound...range.upperBound)
+                    .accessibilityLabel("Width")
+                Text(String(format: "%.1f", width.wrappedValue)).font(Theme.font(13)).monospacedDigit()
+                    .foregroundStyle(Theme.secondaryInk).frame(width: 36, alignment: .trailing)
+            }
+        }
+        .padding(18)
+        .frame(width: 300)
+        .tint(Theme.ink)
+        .presentationCompactAdaptation(.popover)
+    }
+}
+
+/// What the connection chip opens: which Mac, whether the agent sees this canvas live, and what is queued.
+struct ConnectionDetails: View {
+    @Environment(AppModel.self) private var app
+    let doc: CanvasDocument
+    let openSettings: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "laptopcomputer").font(.system(size: 22)).foregroundStyle(Theme.secondaryInk)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(macName).font(Theme.font(16, bold: true))
+                    Text(app.connectionText).font(Theme.font(13)).foregroundStyle(Theme.secondaryInk)
+                }
+            }
+            Rectangle().fill(Theme.border).frame(height: 1)
+            row("Live canvas") {
+                if app.isLive, let t = app.sync.liveSyncedAt {
+                    HStack(spacing: 4) {
+                        Circle().fill(Theme.live).frame(width: 7, height: 7)
+                        Text("Agent sees this canvas · ") + Text(t, style: .relative) + Text(" ago")
+                    }
+                } else {
+                    Text(app.isConnected ? "Waiting for the next stroke" : "Off while the Mac is away")
+                }
+            }
+            if let s = app.status(of: doc.lastSnapshotId) {
+                row("Last sent") { Text(s == .seen ? "Seen by agent" : s == .onMac ? "On Mac" : "Saved on iPad") }
+            }
+            row("Waiting to send") { Text(app.sync.pendingCount == 0 ? "Nothing" : "\(app.sync.pendingCount)") }
+            if let p = doc.project ?? app.sync.projects.first { row("Project") { Text(p) } }
+            if let e = app.sync.lastError {
+                Text(e).font(Theme.font(13)).foregroundStyle(Theme.accentStrong).fixedSize(horizontal: false, vertical: true)
+            }
+            Button(app.pairing == nil ? "Pair a Mac…" : "Pairing & settings…", action: openSettings)
+                .font(Theme.font(15, bold: true))
+                .foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.hover))
+        }
+        .padding(18)
+        .frame(width: 320)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    private var macName: String {
+        guard let p = app.pairing else { return "No Mac paired" }
+        return p.name.isEmpty ? (p.host ?? "Mac") : p.name
+    }
+
+    private func row<V: View>(_ label: String, @ViewBuilder value: () -> V) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).foregroundStyle(Theme.secondaryInk)
+            Spacer(minLength: 12)
+            value().multilineTextAlignment(.trailing)
+        }
+        .font(Theme.font(14))
     }
 }
 

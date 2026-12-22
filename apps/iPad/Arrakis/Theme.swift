@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Visual language from the arrakis-web prototype: warm paper, dot grid, orange accent, DM Sans.
+/// Monochrome chrome on warm paper with DM Sans. Color only carries meaning: status dots, unread, ink, errors.
 enum Theme {
     static let paper = Color(red: 0xfb / 255, green: 0xfb / 255, blue: 0xf9 / 255)
     static let paperUI = UIColor(red: 0xfb / 255, green: 0xfb / 255, blue: 0xf9 / 255, alpha: 1)
@@ -14,6 +14,7 @@ enum Theme {
     static let border = Color(red: 0xe5 / 255, green: 0xe4 / 255, blue: 0xdf / 255)
     static let live = Color(red: 0x41 / 255, green: 0xa8 / 255, blue: 0x76 / 255)
     static let hover = Color(red: 0xf4 / 255, green: 0xf3 / 255, blue: 0xf0 / 255)
+    static let selected = Color(red: 0xea / 255, green: 0xe9 / 255, blue: 0xe5 / 255)
 
     /// Dot spacing on the canvas, in canvas points.
     static let dotSpacing: CGFloat = 22
@@ -40,16 +41,21 @@ extension View {
     func floatingCard(radius: CGFloat = 15) -> some View { modifier(FloatingCard(radius: radius)) }
 }
 
-/// 44 pt icon button with the prototype's soft hover/pressed fill.
+/// 44 pt icon button. Monochrome: the active state is a soft gray fill, never a color.
 struct IconButtonStyle: ButtonStyle {
+    var size: CGFloat = 19
+    var color: Color = Theme.ink
     var active = false
+    @Environment(\.isEnabled) private var enabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 19, weight: .regular))
-            .foregroundStyle(active ? Theme.accentStrong : Theme.ink)
+            .font(.system(size: size, weight: .regular))
+            .foregroundStyle(active ? Theme.ink : color)
+            .opacity(enabled ? 1 : 0.3)
             .frame(minWidth: 44, minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(active ? Theme.accentSoft : configuration.isPressed ? Theme.hover : .clear))
+                .fill(active ? Theme.selected : configuration.isPressed ? Theme.hover : .clear))
             .contentShape(Rectangle())
     }
 }
@@ -59,10 +65,10 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(Theme.font(16, bold: true))
             .foregroundStyle(.white)
-            .padding(.horizontal, 19)
+            .padding(.horizontal, 18)
             .frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(configuration.isPressed ? Theme.accentStrong : Theme.accent))
+                .fill(configuration.isPressed ? Color.black : Theme.ink))
     }
 }
 

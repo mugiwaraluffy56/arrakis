@@ -24,7 +24,7 @@ struct RootView: View {
         }
         .font(Theme.font(16))
         .foregroundStyle(Theme.ink)
-        .tint(Theme.accent)
+        .tint(Theme.ink)
         .preferredColorScheme(.light)
         .sheet(item: $sheet) { s in
             NavigationStack {
@@ -37,7 +37,7 @@ struct RootView: View {
                 }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { sheet = nil } } }
             }
-            .tint(Theme.accent)
+            .tint(Theme.ink)
         }
         .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in

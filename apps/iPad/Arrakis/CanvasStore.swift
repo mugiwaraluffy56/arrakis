@@ -37,17 +37,39 @@ struct CanvasDocument: Codable, Identifiable, Hashable {
     static let growMargin = 1500.0
     static let growBy = 4000.0
 
-    /// The canvas grows right/down when content comes within `growMargin` of an edge; nil if no growth is needed.
-    /// shortcut: grows right and down only (left/top would mean shifting every coordinate); new canvases start
-    /// centered with 4000 pt of room on each side. Add a coordinate shift if people run out of room up or left.
-    func grownSize(inkBounds: CGRect?) -> CanvasSize? {
+
+    /// How the canvas must grow so content stays `growMargin` from every edge: `dx`/`dy` is room added on the
+    /// left/top (content moves by that much), `size` the new total size. Nil if no growth is needed.
+    func growth(inkBounds: CGRect?) -> (dx: Double, dy: Double, size: CanvasSize)? {
         var far = Renderer.layerRect(self)
         if let ink = inkBounds, !ink.isNull, !ink.isEmpty { far = far.map { $0.union(ink) } ?? ink }
         guard let far else { return nil }
-        var w = size.width, h = size.height
-        if far.maxX > w - Self.growMargin { w = far.maxX + Self.growBy }
-        if far.maxY > h - Self.growMargin { h = far.maxY + Self.growBy }
-        return w == size.width && h == size.height ? nil : CanvasSize(width: w, height: h)
+        let dx = far.minX < Self.growMargin ? Self.growBy : 0
+        let dy = far.minY < Self.growMargin ? Self.growBy : 0
+        var w = size.width + dx, h = size.height + dy
+        if far.maxX + dx > w - Self.growMargin { w = far.maxX + dx + Self.growBy }
+        if far.maxY + dy > h - Self.growMargin { h = far.maxY + dy + Self.growBy }
+        return dx == 0 && dy == 0 && w == size.width && h == size.height ? nil : (dx, dy, CanvasSize(width: w, height: h))
+    }
+
+    /// Moves every non-ink layer and the saved viewport by (dx, dy) canvas points. Ink is moved by the caller
+    /// (`PKDrawing.transformed`), since it lives in its own file.
+    mutating func shift(dx: Double, dy: Double) {
+        guard dx != 0 || dy != 0 else { return }
+        base?.transform.tx += dx
+        base?.transform.ty += dy
+        for i in frames.indices {
+            frames[i].rect.x += dx
+            frames[i].rect.y += dy
+        }
+        for i in shapes.indices {
+            if shapes[i].from.count == 2 { shapes[i].from[0] += dx; shapes[i].from[1] += dy }
+            if shapes[i].to.count == 2 { shapes[i].to[0] += dx; shapes[i].to[1] += dy }
+        }
+        if let o = offset, o.count == 2 {
+            let z = zoom ?? 1
+            offset = [o[0] + dx * z, o[1] + dy * z]
+        }
     }
 
     static func blank(title: String) -> CanvasDocument {
