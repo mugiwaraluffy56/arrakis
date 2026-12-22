@@ -1,6 +1,7 @@
 import ArrakisCore
 import Foundation
 import MCP
+import Synchronization
 
 /// Arguments for `get_sketch`.
 public struct GetSketchArgs: Decodable, Sendable {
@@ -9,6 +10,22 @@ public struct GetSketchArgs: Decodable, Sendable {
     public var region: Rect?
     public var frame_id: String?
     public var project: String?
+    /// "auto" (default), "viewport", "changes" or "full".
+    public var view: String?
+    public var max_dimension: Int?
+}
+
+public struct WaitForChangesArgs: Decodable, Sendable {
+    public var timeout_s: Int?
+    public var project: String?
+}
+
+/// Per server process (one agent session): the newest stroke time already shown, per canvas. Stroke times come
+/// from the iPad clock, so comparing them with each other is immune to Mac/iPad clock skew.
+final class ReadCursor: Sendable {
+    private let seen = Mutex<[String: Date]>([:])
+    func get(_ key: String) -> Date? { seen.withLock { $0[key] } }
+    func set(_ key: String, _ date: Date) { seen.withLock { $0[key] = max($0[key] ?? .distantPast, date) } }
 }
 
 public struct SendToIPadArgs: Decodable, Sendable {
@@ -42,12 +59,16 @@ public struct SketchTools: Sendable {
     /// Project this server instance was launched for (`--project`), F10.
     public let defaultProject: String?
     public let now: @Sendable () -> Date
+    let cursor = ReadCursor()
 
     public init(storage: ArrakisStorage, defaultProject: String?, now: @escaping @Sendable () -> Date = Date.init) {
         self.storage = storage
         self.defaultProject = defaultProject
         self.now = now
     }
+
+    /// Image views `get_sketch` can return.
+    static let views = ["auto", "viewport", "changes", "full"]
 
     static let guidance = """
     How to use this sketch: the ink and shapes are the requested change. Preserve unrelated behavior and the \
@@ -107,12 +128,93 @@ public struct SketchTools: Sendable {
         }
         if let r = region, r.width <= 0 || r.height <= 0 { throw ToolError("region must have positive width and height") }
 
-        var content: [Tool.Content] = []
-        var composite = try store.fileData(manifest.snapshotId, name: "composite.png")
-        if let r = region {
-            composite = try ImageTools.crop(composite, to: manifest.canvasToComposite.apply(r))
+        let view = args.view ?? "auto"
+        guard Self.views.contains(view) else { throw ToolError("view must be one of \(Self.views.joined(separator: ", "))") }
+        let maxDim = min(max(args.max_dimension ?? SketchView.defaultMaxDimension, 256), 4096)
+
+        // Marks: strokes grouped into gestures, numbered in drawing order; "new" = drawn after this session's last look.
+        let key = manifest.canvasId ?? "snapshot:\(manifest.snapshotId.lowercased())"
+        let seenUntil = cursor.get(key)
+        let marks = Marks.group(manifest.strokes ?? [], newSince: seenUntil)
+        let toPx = manifest.canvasToComposite
+        let badges = marks.map { SketchView.Badge(number: $0.number, rect: toPx.apply($0.bounds), isNew: $0.isNew) }
+        let composite = try ImageTools.decodeOriented(try store.fileData(manifest.snapshotId, name: "composite.png"))
+        let compositeMax = max(composite.width, composite.height)
+
+        var shots: [(rect: Rect, out: SketchView.Output, title: String)] = []
+        var notes: [String] = []
+        func shoot(_ r: Rect, _ title: String, max: Int = maxDim) throws {
+            guard let clipped = r.intersection(manifest.exportRect) else { return }
+            shots.append((clipped, try SketchView.render(composite, crop: toPx.apply(clipped), maxDimension: max, badges: badges), title))
         }
-        content.append(.image(composite, mimeType: "image/png"))
+        // Everything with content, as separate areas: a sparse infinite canvas becomes a few tight crops.
+        func autoShots() throws {
+            var rects = marks.map(\.bounds)
+            if rects.isEmpty { rects = manifest.inkRegions ?? [] }
+            rects += (manifest.shapes ?? []).map(\.bounds) + (manifest.frames ?? []).map(\.rect)
+            if let b = manifest.base {
+                rects.append(b.transform.apply(Rect(x: 0, y: 0, width: Double(b.pixelWidth), height: Double(b.pixelHeight))))
+            }
+            let areas = Marks.clusters(rects.map { $0.insetBy(-48) }, gap: 300).compactMap { $0.intersection(manifest.exportRect) }
+            guard areas.count > 1 else { return try shoot(areas.first ?? manifest.exportRect, "Whole sketch") }
+            try shoot(manifest.exportRect, "Overview of the whole sketch", max: min(maxDim, 1024))
+            // Areas with new marks first, then the largest.
+            let ranked = areas.sorted { a, b in
+                let na = marks.contains { $0.isNew && a.intersection($0.bounds) != nil }
+                let nb = marks.contains { $0.isNew && b.intersection($0.bounds) != nil }
+                return na != nb ? na : a.area > b.area
+            }
+            for (i, a) in ranked.prefix(4).enumerated() { try shoot(a, "Area \(i + 1)") }
+            if ranked.count > 4 {
+                notes.append("\(ranked.count - 4) more areas not shown; fetch them with region: " +
+                             ranked.dropFirst(4).map { rect($0) }.joined(separator: "; "))
+            }
+        }
+
+        if let r = region {
+            try shoot(r, "Requested region")
+        } else {
+            switch view {
+            case "full":
+                try shoot(manifest.exportRect, "Whole sketch at full resolution", max: compositeMax)
+            case "viewport":
+                if let v = manifest.viewport, v.intersection(manifest.exportRect) != nil {
+                    try shoot(v, "What the user is looking at on the iPad")
+                } else {
+                    notes.append(manifest.viewport == nil
+                        ? "The iPad did not report its viewport (older app); showing the whole sketch."
+                        : "The user is looking at an empty part of the canvas \(rect(manifest.viewport!)); showing the content instead.")
+                    try autoShots()
+                }
+            case "changes":
+                if manifest.strokes == nil {
+                    notes.append("This sketch has no stroke timing (older iPad app); showing everything.")
+                    try autoShots()
+                } else if seenUntil == nil {
+                    notes.append("First look at this canvas in this session: everything is shown; later calls with view \"changes\" show only newer marks.")
+                    try autoShots()
+                } else {
+                    let fresh = marks.filter(\.isNew)
+                    if fresh.isEmpty {
+                        notes.append("No new strokes since your last look. Marks are unchanged; use view \"auto\" to see them again.")
+                    } else {
+                        let areas = Marks.clusters(fresh.map { $0.bounds.insetBy(-120) }, gap: 300)
+                        for (i, a) in areas.prefix(4).enumerated() { try shoot(a, "New marks, area \(i + 1)") }
+                    }
+                }
+            default:
+                try autoShots()
+            }
+        }
+
+        var content: [Tool.Content] = shots.map { .image($0.out.png, mimeType: "image/png") }
+        var imageLines: [String] = []
+        for (i, s) in shots.enumerated() {
+            let ppp = s.out.scale * manifest.exportScale
+            var l = "Image \(i + 1): \(s.title), canvas \(rect(s.rect)), \(s.out.pixelWidth)×\(s.out.pixelHeight) px (\(fmt(ppp)) px per canvas pt)"
+            if s.out.scale < 1 { l += ", DOWNSAMPLED from \(Int((s.rect.width * manifest.exportScale).rounded()))×\(Int((s.rect.height * manifest.exportScale).rounded())) px; request a smaller region for full detail" }
+            imageLines.append(l)
+        }
 
         var originalIncluded = false
         if args.include_original == true {
@@ -126,14 +228,22 @@ public struct SketchTools: Sendable {
             }
         }
 
-        content.append(.text(describe(manifest, dir: dir, region: region, previousRead: previousRead, live: isLive,
-                                      originalRequested: args.include_original == true, originalIncluded: originalIncluded)))
-        if !isLive { try reads.append(.init(snapshotId: manifest.snapshotId, readAt: now())) }
+        var text = describe(manifest, dir: dir, region: region, previousRead: previousRead, live: isLive,
+                            originalRequested: args.include_original == true, originalIncluded: originalIncluded,
+                            marks: marks, firstLook: seenUntil == nil)
+        text = (imageLines + notes + [""]).joined(separator: "\n") + text
+        if !isLive {
+            do { try reads.append(.init(snapshotId: manifest.snapshotId, readAt: now())) } catch {
+                text += "\n(Read receipt not recorded: Arrakis storage is not writable from here: \(error.localizedDescription))"
+            }
+        }
+        if let newest = manifest.strokes?.map(\.createdAt).max() { cursor.set(key, newest) }
+        content.append(.text(text))
         return CallTool.Result(content: content)
     }
 
     func describe(_ m: SnapshotManifest, dir: URL, region: Rect?, previousRead: Date?, live: Bool = false,
-                  originalRequested: Bool, originalIncluded: Bool) -> String {
+                  originalRequested: Bool, originalIncluded: Bool, marks: [Mark] = [], firstLook: Bool = true) -> String {
         var lines: [String] = []
         if live {
             let age = max(0, Int(now().timeIntervalSince(m.createdAt)))
@@ -152,7 +262,21 @@ public struct SketchTools: Sendable {
         if let r = m.replyTo { lines.append("Replies to image \(r) that was sent to the iPad.") }
         lines.append("Canvas: \(fmt(m.canvas.width))×\(fmt(m.canvas.height)) pt. composite.png covers \(rect(m.exportRect)) at \(fmt(m.exportScale)) px/pt.")
         if let region { lines.append("Image cropped to region \(rect(region)) (canvas points).") }
+        if let v = m.viewport { lines.append("The user's iPad screen shows canvas \(rect(v)); view \"viewport\" returns just that.") }
         lines.append("Composite file: \(dir.appendingPathComponent("composite.png").path)")
+
+        if !marks.isEmpty {
+            let fresh = marks.filter(\.isNew).count
+            lines.append("Marks in drawing order (the numbers on the images; a group of strokes drawn together is one mark). " +
+                         "When the user says \"this … and this …\", match their references to these numbers in order." +
+                         (firstLook ? "" : fresh == 0 ? " None are new since your last look." : " \(fresh) NEW since your last look (orange, dashed outline)."))
+            let shown = marks.suffix(40)
+            if marks.count > shown.count { lines.append("(\(marks.count - shown.count) older marks omitted)") }
+            let t = Date.FormatStyle().hour().minute().second()
+            for mk in shown {
+                lines.append("- \(mk.number)\(mk.isNew ? " NEW" : ""): \(rect(mk.bounds)), \(mk.strokeCount) stroke\(mk.strokeCount == 1 ? "" : "s"), drawn \(mk.start.formatted(t))")
+            }
+        }
 
         if let base = m.base {
             lines.append("Base image: \(base.pixelWidth)×\(base.pixelHeight) px, transform image px → canvas pt \(affine(base.transform)).")
@@ -207,7 +331,8 @@ public struct SketchTools: Sendable {
         }
 
         if let base = m.base, base.elements != nil {
-            let regions = (m.inkRegions ?? []) + (m.shapes ?? []).map(\.bounds)
+            // With stroke timing, element matches use the numbered marks so "mark 3" means the same thing everywhere.
+            let regions = (marks.isEmpty ? (m.inkRegions ?? []) : marks.map(\.bounds)) + (m.shapes ?? []).map(\.bounds)
             let matches = ElementMatcher.match(regions: regions, base: base)
             if !matches.isEmpty {
                 lines.append("Annotated elements (from DOM boxes captured with the screenshot):")
@@ -229,6 +354,46 @@ public struct SketchTools: Sendable {
         return lines.joined(separator: "\n")
     }
 
+    // MARK: wait_for_changes
+
+    /// Bounded wait for the user to draw: returns once the canvas changed and they paused (or pressed Done),
+    /// with the new marks; or after the timeout with nothing.
+    public func waitForChanges(_ args: WaitForChangesArgs) async throws -> CallTool.Result {
+        let timeout = Double(min(max(args.timeout_s ?? 30, 1), 120))
+        let project = try resolveProject(args.project)
+        func newest() -> (m: SnapshotManifest, live: Bool)? {
+            let done = SnapshotStore(storage: storage).list(project: project).first
+            let live = SnapshotStore.live(storage).list(project: project).first
+            if let l = live, l.createdAt > (done?.createdAt ?? .distantPast) { return (l, true) }
+            return done.map { ($0, false) }
+        }
+        // Content identity: image, strokes and note. Panning re-sends the canvas with the same content; a Done always counts.
+        func signature(_ n: (m: SnapshotManifest, live: Bool)?) -> String {
+            guard let n else { return "" }
+            let strokes = "\(n.m.strokes?.count ?? 0):\(n.m.strokes?.last?.id ?? "")"
+            return [n.m.files["composite.png"] ?? "", strokes, n.m.note ?? "", n.live ? "" : n.m.snapshotId].joined(separator: "|")
+        }
+        let start = Date()
+        var last = signature(newest())
+        var changedAt: Date?
+        while Date().timeIntervalSince(start) < timeout {
+            try await Task.sleep(for: .milliseconds(400))
+            let n = newest()
+            let sig = signature(n)
+            if sig != last {
+                last = sig
+                changedAt = Date()
+                if n?.live == false { break } // Done: the user is finished
+            } else if let c = changedAt, Date().timeIntervalSince(c) >= 2.5 {
+                break // drew, then paused
+            }
+        }
+        guard changedAt != nil else {
+            return CallTool.Result(content: [.text("No changes on the canvas in \(Int(timeout)) s. Ask the user, or call wait_for_changes again only if they said they are drawing.")])
+        }
+        return try getSketch(GetSketchArgs(project: args.project, view: "changes"))
+    }
+
     // MARK: send_to_ipad
 
     public func sendToIPad(_ args: SendToIPadArgs) throws -> CallTool.Result {
@@ -244,8 +409,13 @@ public struct SketchTools: Sendable {
             capture = capture ?? file.capture
             elements = file.elements
         }
-        let m = try OutboxStore(storage: storage).enqueue(fileAt: args.path, message: args.message, capture: capture,
-                                                           elements: elements, project: project)
+        let m: OutboxManifest
+        do {
+            m = try OutboxStore(storage: storage).enqueue(fileAt: args.path, message: args.message, capture: capture,
+                                                          elements: elements, project: project)
+        } catch let e as CocoaError where e.code == .fileWriteNoPermission || e.code == .fileWriteUnknown {
+            throw ToolError("Cannot queue the image: Arrakis storage (\(storage.root.path)) is not writable from this environment (\(e.localizedDescription)). Reading sketches still works; sending needs the agent to run with write access to that folder.")
+        }
         let status = HostStatus.read(storage)
         let delivery: String
         switch (status?.hostRunning, status?.ipadConnected) {
@@ -312,13 +482,16 @@ extension OutboxStore {
     }
 }
 
-/// Registers the three tools on a server.
+/// Registers the tools on a server.
 public enum ArrakisMCPServer {
     public static let instructions = """
     Arrakis links the user's iPad to you. The iPad canvas syncs live while the user draws; call get_sketch to see \
     what is on it now (or their last Done if that is newer). \
     To show the user something to mark up, save a PNG/JPEG and call send_to_ipad, then end your reply and wait \
-    for the user to tell you they are done. Never poll or loop waiting for a sketch.
+    for the user to tell you they are done. Never poll or loop waiting for a sketch; if the user says they are \
+    drawing for you right now, call wait_for_changes once. get_sketch numbers the user's marks in drawing order \
+    and, on later calls, marks what is new since your last look; use view "changes" to see only new marks and \
+    view "viewport" for what is on their screen ("look at this").
     """
 
     public static func make(tools: SketchTools, version: String) async -> Server {
@@ -337,11 +510,28 @@ public enum ArrakisMCPServer {
                                "required": ["x", "y", "width", "height"]],
                     "frame_id": ["type": "string", "description": "Crop to one frame or storyboard step."],
                     "project": ["type": "string", "description": "Project tag filter. Defaults to this server's --project."],
+                    "view": ["type": "string", "enum": ["auto", "viewport", "changes", "full"],
+                             "description": "auto (default): tight crops of each area with content plus an overview when they are far apart. viewport: what the user's iPad screen shows. changes: only marks drawn since your last look. full: whole sketch at full resolution."],
+                    "max_dimension": ["type": "integer", "description": "Longest side of returned images in px, 256–4096, default 1600. Larger crops are downsampled and say so."],
                 ],
             ],
             annotations: [.readOnly]),
             arguments: GetSketchArgs.self
         ) { args, _ in try tools.getSketch(args) }
+
+        await server.addTool(Tool(
+            name: "wait_for_changes",
+            description: "Wait (bounded) until the user draws on the iPad and pauses, or presses Done, then return the new marks like get_sketch view \"changes\". Use only when the user says they are drawing for you now. Returns after timeout_s with no image if nothing changed.",
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "timeout_s": ["type": "integer", "description": "1–120 seconds, default 30."],
+                    "project": ["type": "string", "description": "Project tag filter. Defaults to this server's --project."],
+                ],
+            ],
+            annotations: [.readOnly]),
+            arguments: WaitForChangesArgs.self
+        ) { args, _ in try await tools.waitForChanges(args) }
 
         await server.addTool(Tool(
             name: "send_to_ipad",

@@ -61,6 +61,9 @@ Created on the iPad when the user taps Done and confirms the preview; immutable 
   "inkRegions": [{ "x": 90, "y": 890, "width": 100, "height": 50 }],
   "frames": [{ "id": "…", "title": "Open", "rect": { … }, "order": 1, "durationMs": 250, "easing": "easeInOut" }],
   "selectedFrameId": null,
+  "canvasId": "uuid of the iPad canvas",
+  "viewport": { "x": 1594, "y": 4056, "width": 4720, "height": 3280 },
+  "strokes": [{ "id": "3896269007-1797973421266", "bounds": { … }, "createdAt": "…", "tool": "pen", "color": "#22221f" }],
   "files": { "composite.png": "sha256…", "original.png": "sha256…" }
 }
 ```
@@ -70,6 +73,7 @@ Created on the iPad when the user taps Done and confirms the preview; immutable 
 - Review canvases map 1 canvas point to 1 CSS pixel when the capture has a DPR (transform scale `1/dpr`); the base image is centered with at least 4000 pt of room on each side.
 - New canvases are 8192×8192 pt and open at their center. A canvas grows by 4000 pt on any side where content comes within 1500 pt of the edge (checked on every stroke and on open). Growing left/up shifts ink, base image, frames, shapes and the saved viewport by the added amount and clears the undo stack. The dot grid is display only and never exported. An empty canvas exports a 1024×768 pt area at its center.
 - `inkRegions` are stroke clusters used for DOM anchoring; shapes inside a frame get that frame's ID as `group`.
+- `canvasId` is stable across live updates and Done. `viewport` is the canvas rect on the iPad screen (clipped to the canvas); a pan or zoom re-streams the live canvas. `strokes` lists the newest 600 strokes in drawing order with iPad-clock creation times, light-mode color and `tool` (`pen`, `marker`, `pencil`, …); the oldest are dropped further if the manifest would exceed 180 KB (it travels in one 256 KB control frame). All three are optional: older iPad apps omit them.
 - `drawing.data` (PencilKit) stays on the iPad only.
 
 ## Outbox image (agent → iPad)

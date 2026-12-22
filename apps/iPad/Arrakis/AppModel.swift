@@ -216,7 +216,8 @@ final class AppModel {
 
     /// Manifest + payload for a rendered canvas. Shared by Done (durable) and live streaming.
     nonisolated static func snapshot(_ doc: CanvasDocument, drawing: PKDrawing, png: Data, exportRect: Rect, scale: Double,
-                                     original: Data?, note: String, frameId: String?, project: String?)
+                                     original: Data?, note: String, frameId: String?, project: String?,
+                                     viewport: Rect?)
         -> (manifest: SnapshotManifest, files: [String: Data]) {
         var files: [String: Data] = ["composite.png": png]
         if doc.base != nil, let original { files["original.png"] = original }
@@ -226,18 +227,49 @@ final class AppModel {
             shapes[i].group = doc.frames.first { Renderer.cg($0.rect).contains(Renderer.cg(shapes[i].bounds)) }?.id
         }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let manifest = SnapshotManifest(
+        var manifest = SnapshotManifest(
             note: trimmedNote.isEmpty ? nil : trimmedNote, canvas: doc.size, exportRect: exportRect,
             exportScale: scale, replyTo: doc.replyTo, project: project, base: doc.base,
             shapes: shapes.isEmpty ? nil : shapes, inkRegions: Renderer.inkRegions(drawing),
             frames: doc.frames.isEmpty ? nil : doc.frames, selectedFrameId: frameId,
-            intent: doc.intent, files: files.mapValues(sha256Hex))
+            intent: doc.intent, files: files.mapValues(sha256Hex), canvasId: doc.id, viewport: viewport,
+            strokes: strokeInfo(drawing))
+        // The manifest travels in one 256 KB control frame: drop the oldest stroke metadata until it fits with room to spare.
+        while let strokes = manifest.strokes, !strokes.isEmpty,
+              ((try? ArrakisJSON.encoder().encode(manifest).count) ?? .max) > 180_000 {
+            let kept = strokes.suffix(strokes.count / 2)
+            manifest.strokes = kept.isEmpty ? nil : Array(kept)
+        }
         return (manifest, files)
+    }
+
+    /// Per-stroke metadata in drawing order: lets the agent number marks and ask for what is new since it last looked.
+    nonisolated static func strokeInfo(_ drawing: PKDrawing) -> [StrokeInfo]? {
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let infos: [StrokeInfo] = drawing.strokes.suffix(SnapshotStore.maxStrokes).compactMap { stroke in
+            let b = stroke.renderBounds
+            guard !b.isNull, !b.isInfinite, b.width.isFinite, b.height.isFinite else { return nil }
+            let created = stroke.path.creationDate
+            let tool: String = switch stroke.ink.inkType {
+            case .pen: "pen"
+            case .marker: "marker"
+            case .pencil: "pencil"
+            default: stroke.ink.inkType.rawValue.split(separator: ".").last.map(String.init) ?? "ink"
+            }
+            var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0, a: CGFloat = 0
+            stroke.ink.color.resolvedColor(with: light).getRed(&r, green: &g, blue: &bl, alpha: &a)
+            let hex = String(format: "#%02x%02x%02x", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((bl * 255).rounded()))
+            return StrokeInfo(id: "\(stroke.randomSeed)-\(Int64(created.timeIntervalSince1970 * 1000))",
+                              bounds: Rect(x: b.minX.rounded(.down), y: b.minY.rounded(.down),
+                                           width: b.width.rounded(.up), height: b.height.rounded(.up)),
+                              createdAt: created, tool: tool, color: hex)
+        }
+        return infos.isEmpty ? nil : infos
     }
 
     /// Live mode: renders the whole canvas off the main thread and streams it to the Mac. Newest wins;
     /// a render still running for an older state is cancelled.
-    func pushLive(_ doc: CanvasDocument, drawing: PKDrawing) {
+    func pushLive(_ doc: CanvasDocument, drawing: PKDrawing, viewport: Rect?) {
         guard pairing != nil else { return }
         guard !drawing.strokes.isEmpty || !doc.shapes.isEmpty || !doc.frames.isEmpty || doc.base != nil else { return }
         if liveBase?.id != doc.id {
@@ -252,7 +284,7 @@ final class AppModel {
             let png = Renderer.renderPNG(doc, drawing: drawing, baseImage: baseImage, exportRect: rect, scale: scale)
             guard !Task.isCancelled else { return }
             let snap = AppModel.snapshot(doc, drawing: drawing, png: png, exportRect: rect, scale: scale, original: original,
-                                         note: doc.note, frameId: nil, project: doc.project)
+                                         note: doc.note, frameId: nil, project: doc.project, viewport: viewport)
             await link.pushLive(snap.manifest, files: snap.files)
         }
     }
@@ -264,10 +296,10 @@ final class AppModel {
 
     /// Freezes the snapshot locally (durable "Saved on iPad"), then the sync client uploads it.
     func commit(_ doc: CanvasDocument, drawing: PKDrawing, preview: DonePreview, note: String,
-                frameId: String?, project: String?) async -> Bool {
+                frameId: String?, project: String?, viewport: Rect?) async -> Bool {
         let (manifest, files) = Self.snapshot(doc, drawing: drawing, png: preview.png, exportRect: preview.exportRect,
                                               scale: preview.scale, original: Self.originalPNG(canvasStore.baseImageData(doc)),
-                                              note: note, frameId: frameId, project: project)
+                                              note: note, frameId: frameId, project: project, viewport: viewport)
         do {
             try await link.commit(manifest, files: files)
             var updated = doc

@@ -25,6 +25,20 @@ public struct Rect: Codable, Sendable, Hashable {
         return Rect(x: nx, y: ny, width: mx - nx, height: my - ny)
     }
 
+    public func union(_ other: Rect) -> Rect {
+        let nx = min(x, other.x), ny = min(y, other.y)
+        return Rect(x: nx, y: ny, width: max(maxX, other.maxX) - nx, height: max(maxY, other.maxY) - ny)
+    }
+
+    public func insetBy(_ d: Double) -> Rect { Rect(x: x + d, y: y + d, width: width - 2 * d, height: height - 2 * d) }
+
+    /// Gap between two rects along the axis where they are farthest apart; 0 when they touch or overlap.
+    public func distance(to other: Rect) -> Double {
+        let dx = max(0, max(other.x - maxX, x - other.maxX))
+        let dy = max(0, max(other.y - maxY, y - other.maxY))
+        return max(dx, dy)
+    }
+
     public func contains(_ other: Rect) -> Bool {
         other.x >= x && other.y >= y && other.maxX <= maxX && other.maxY <= maxY
     }
@@ -196,6 +210,23 @@ public struct CanvasSize: Codable, Sendable, Hashable {
     public init(width: Double, height: Double) { self.width = width; self.height = height }
 }
 
+/// One ink stroke as metadata (no points): lets an agent tell new marks from old and follow drawing order.
+public struct StrokeInfo: Codable, Sendable, Hashable {
+    /// Stable for the stroke's lifetime on the iPad.
+    public var id: String
+    /// Canvas points.
+    public var bounds: Rect
+    public var createdAt: Date
+    /// "pen", "marker", "pencil", …
+    public var tool: String
+    /// `#rrggbb` as drawn in light mode.
+    public var color: String?
+
+    public init(id: String, bounds: Rect, createdAt: Date, tool: String, color: String? = nil) {
+        self.id = id; self.bounds = bounds; self.createdAt = createdAt; self.tool = tool; self.color = color
+    }
+}
+
 /// Committed snapshot created when the user taps Done. Immutable once stored.
 public struct SnapshotManifest: Codable, Sendable, Hashable, Identifiable {
     public var schema: Int
@@ -220,6 +251,12 @@ public struct SnapshotManifest: Codable, Sendable, Hashable, Identifiable {
     public var intent: String?
     /// File name → SHA-256 hex. `composite.png` is always present.
     public var files: [String: String]
+    /// The iPad canvas this came from; stable across live updates and Done.
+    public var canvasId: String?
+    /// Canvas rect (points) visible on the iPad screen when this was made.
+    public var viewport: Rect?
+    /// Newest strokes (up to a cap), oldest first. Nil from older iPad apps.
+    public var strokes: [StrokeInfo]?
 
     public var id: String { snapshotId }
 
@@ -227,13 +264,15 @@ public struct SnapshotManifest: Codable, Sendable, Hashable, Identifiable {
                 canvas: CanvasSize, exportRect: Rect, exportScale: Double, replyTo: String? = nil,
                 project: String? = nil, base: BaseImageInfo? = nil, shapes: [Shape]? = nil,
                 inkRegions: [Rect]? = nil, frames: [FrameInfo]? = nil, selectedFrameId: String? = nil,
-                intent: String? = nil, files: [String: String]) {
+                intent: String? = nil, files: [String: String], canvasId: String? = nil, viewport: Rect? = nil,
+                strokes: [StrokeInfo]? = nil) {
         self.schema = manifestSchemaVersion
         self.snapshotId = snapshotId; self.createdAt = createdAt; self.note = note; self.canvas = canvas
         self.exportRect = exportRect; self.exportScale = exportScale; self.replyTo = replyTo
         self.project = project; self.base = base; self.shapes = shapes; self.inkRegions = inkRegions
         self.frames = frames; self.selectedFrameId = selectedFrameId; self.intent = intent
         self.files = files
+        self.canvasId = canvasId; self.viewport = viewport; self.strokes = strokes
     }
 
     /// Canvas point → composite pixel.

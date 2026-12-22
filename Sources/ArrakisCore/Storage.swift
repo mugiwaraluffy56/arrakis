@@ -88,7 +88,12 @@ public struct SnapshotStore: Sendable {
         guard m.exportScale > 0, m.exportRect.width > 0, m.exportRect.height > 0 else {
             throw ArrakisError.conflict("invalid export geometry")
         }
+        if let c = m.canvasId, !isValidID(c) { throw ArrakisError.invalidID(c) }
+        if (m.strokes?.count ?? 0) > Self.maxStrokes { throw ArrakisError.tooLarge("more than \(Self.maxStrokes) strokes") }
     }
+
+    /// Stroke metadata cap per manifest (the iPad sends the newest ones); keeps offers under the control-frame limit.
+    public static let maxStrokes = 600
 
     public func directory(for id: String) throws -> URL {
         guard isValidID(id) else { throw ArrakisError.invalidID(id) }

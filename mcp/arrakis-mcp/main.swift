@@ -27,11 +27,17 @@ while let a = args.popFirst() {
 }
 
 let storage = ArrakisStorage(root: ArrakisStorage.defaultRoot())
+// A sandboxed agent may be able to read Arrakis storage but not write it. Reading sketches needs no writes,
+// so start anyway; send_to_ipad reports the problem when it is used.
 do {
     try storage.prepare()
-    if let project { try ProjectRegistry(url: storage.projectsFile).register(project) }
 } catch {
-    fail("cannot prepare storage at \(storage.root.path): \(error.localizedDescription)")
+    FileHandle.standardError.write(Data("arrakis-mcp: storage at \(storage.root.path) is not writable (\(error.localizedDescription)); running read-only\n".utf8))
+}
+if let project {
+    do { try ProjectRegistry(url: storage.projectsFile).register(project) } catch {
+        FileHandle.standardError.write(Data("arrakis-mcp: could not register project \(project) for the iPad picker: \(error.localizedDescription)\n".utf8))
+    }
 }
 
 let server = await ArrakisMCPServer.make(tools: SketchTools(storage: storage, defaultProject: project), version: "1.0.0")

@@ -439,6 +439,17 @@ final class CanvasController {
         zoomScale = canvas.zoomScale
     }
 
+    /// What the user sees right now, in canvas points (clipped to the canvas), or nil before layout.
+    func visibleRect() -> Rect? {
+        guard let canvas, canvas.zoomScale > 0, docSize != .zero else { return nil }
+        let z = canvas.zoomScale
+        let seen = CGRect(x: canvas.contentOffset.x / z, y: canvas.contentOffset.y / z,
+                          width: canvas.bounds.width / z, height: canvas.bounds.height / z)
+            .intersection(CGRect(origin: .zero, size: docSize))
+        guard !seen.isNull, seen.width >= 1, seen.height >= 1 else { return nil }
+        return Rect(x: seen.minX.rounded(), y: seen.minY.rounded(), width: seen.width.rounded(), height: seen.height.rounded())
+    }
+
     /// Steps zoom by `factor`, keeping the middle of the screen in place.
     func zoom(by factor: CGFloat) {
         guard let canvas else { return }

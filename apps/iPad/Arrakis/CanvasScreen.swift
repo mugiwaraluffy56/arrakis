@@ -74,11 +74,12 @@ struct CanvasScreen: View {
         }
         .onChange(of: doc) { _, _ in scheduleSave() }
         .onChange(of: doc.liveContent) { _, _ in scheduleLive() }
+        .onChange(of: doc.offset) { _, _ in scheduleLive() } // the agent's "viewport" view follows panning and zoom
         .onChange(of: app.status(of: doc.lastSnapshotId)) { _, s in if let s { show(statusText(s)) } }
-        .task { app.pushLive(doc, drawing: drawing) } // the open canvas is what the agent sees
+        .task { app.pushLive(doc, drawing: drawing, viewport: controller.visibleRect()) } // the open canvas is what the agent sees
         .onDisappear { flushSave() }
         .sheet(isPresented: $showDone) {
-            DoneSheet(doc: doc, drawing: drawing) { updated in
+            DoneSheet(doc: doc, drawing: drawing, viewport: controller.visibleRect()) { updated in
                 if let updated { doc = updated }
                 showDone = false
             }
@@ -332,7 +333,7 @@ struct CanvasScreen: View {
                 guard !Task.isCancelled else { return }
             }
             lastLivePush = Date()
-            app.pushLive(doc, drawing: drawing)
+            app.pushLive(doc, drawing: drawing, viewport: controller.visibleRect())
         }
     }
 
@@ -465,6 +466,7 @@ struct DoneSheet: View {
     @Environment(AppModel.self) private var app
     let doc: CanvasDocument
     let drawing: PKDrawing
+    let viewport: Rect?
     let finish: (CanvasDocument?) -> Void
 
     @State private var note: String
@@ -475,9 +477,10 @@ struct DoneSheet: View {
     /// Matches the Mac's manifest validation for note length.
     static let maxText = 10_000
 
-    init(doc: CanvasDocument, drawing: PKDrawing, finish: @escaping (CanvasDocument?) -> Void) {
+    init(doc: CanvasDocument, drawing: PKDrawing, viewport: Rect?, finish: @escaping (CanvasDocument?) -> Void) {
         self.doc = doc
         self.drawing = drawing
+        self.viewport = viewport
         self.finish = finish
         _note = State(initialValue: doc.note)
         _project = State(initialValue: doc.project)
@@ -546,7 +549,7 @@ struct DoneSheet: View {
         guard let preview else { return }
         sending = true
         let ok = await app.commit(doc, drawing: drawing, preview: preview, note: note,
-                                  frameId: frameId, project: project)
+                                  frameId: frameId, project: project, viewport: viewport)
         sending = false
         if ok, let updated = app.canvases.first(where: { $0.id == doc.id }) { finish(updated) }
     }
