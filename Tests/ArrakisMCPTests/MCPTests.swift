@@ -150,5 +150,8 @@ import Testing
         #expect(throws: ToolError.self) { try alpha.getSketch(GetSketchArgs(snapshot_id: b.snapshotId)) }
         let list = try alpha.listSketches(ListSketchesArgs()).content.compactMap(\.textValue).joined()
         #expect(list.contains(a.snapshotId) && !list.contains(b.snapshotId))
+        // An explicit project argument cannot widen a --project-scoped server.
+        #expect(throws: ToolError.self) { try alpha.getSketch(GetSketchArgs(project: "beta")) }
+        #expect(throws: ToolError.self) { try alpha.listSketches(ListSketchesArgs(project: "beta")) }
     }
 }

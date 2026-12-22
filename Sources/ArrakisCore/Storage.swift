@@ -161,6 +161,8 @@ public struct OutboxStore: Sendable {
     public let storage: ArrakisStorage
     public static let maxPending = 100
     public static let maxMessageLength = 4_000
+    /// Leaves headroom under the 256 KiB control frame for the envelope.
+    public static let maxManifestBytes = 200 * 1024
 
     public init(storage: ArrakisStorage) { self.storage = storage }
 
@@ -177,10 +179,18 @@ public struct OutboxStore: Sendable {
         }
         let info = try ImageTools.inspect(imageData)
         let hash = sha256Hex(imageData)
-        let manifest = OutboxManifest(createdAt: now, message: message, sha256: hash, byteCount: imageData.count,
+        var manifest = OutboxManifest(createdAt: now, message: message, sha256: hash, byteCount: imageData.count,
                                       mimeType: info.mimeType, fileName: "image.\(info.fileExtension)",
                                       pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight,
                                       capture: capture, elements: elements, project: project)
+        // The manifest travels in one control frame (256 KiB). Keep the leading (top-of-document) element
+        // boxes that fit rather than failing delivery.
+        while try ArrakisJSON.encoder().encode(manifest).count > Self.maxManifestBytes {
+            guard let els = manifest.elements, !els.isEmpty else {
+                throw ArrakisError.tooLarge("image metadata exceeds \(Self.maxManifestBytes) bytes")
+            }
+            manifest.elements = els.count == 1 ? nil : Array(els.prefix(els.count / 2))
+        }
         let staging = try AtomicFile.makeStaging(in: storage.outbox)
         do {
             try AtomicFile.write(imageData, to: staging.appendingPathComponent(manifest.fileName))
@@ -203,6 +213,11 @@ public struct OutboxStore: Sendable {
     }
 
     public static func readImageFile(at path: String) throws -> Data {
+        try readUserFile(at: path, maxBytes: ImageLimits.maxBytes)
+    }
+
+    /// Reads a caller-named file: absolute path, regular file, symlinks may not leave their directory, size-capped.
+    public static func readUserFile(at path: String, maxBytes: Int) throws -> Data {
         guard path.hasPrefix("/") else { throw ArrakisError.invalidImage("path must be absolute: \(path)") }
         let url = URL(fileURLWithPath: path)
         let resolved = url.resolvingSymlinksInPath()
@@ -220,8 +235,8 @@ public struct OutboxStore: Sendable {
             throw ArrakisError.invalidImage("not a regular file: \(path)")
         }
         let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
-        guard size <= ImageLimits.maxBytes else {
-            throw ArrakisError.tooLarge("file is \(size) bytes; limit is \(ImageLimits.maxBytes)")
+        guard size <= maxBytes else {
+            throw ArrakisError.tooLarge("file is \(size) bytes; limit is \(maxBytes)")
         }
         return try Data(contentsOf: resolved)
     }

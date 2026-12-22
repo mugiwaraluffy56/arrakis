@@ -152,6 +152,9 @@ struct CanvasScreen: View {
     }
 
     private func flushSave() {
+        saveTask?.cancel()
+        // Deleted from the sidebar while open: saving now would resurrect it.
+        guard app.canvases.contains(where: { $0.id == doc.id }) else { return }
         do {
             try app.canvasStore.saveDrawing(drawing, id: doc.id)
             var d = doc
@@ -177,6 +180,8 @@ struct DoneSheet: View {
     @State private var voiceNote = ""
     @State private var sending = false
     @State private var recorder = VoiceRecorder()
+    /// Matches the Mac's manifest validation for note and voiceNote.
+    static let maxText = 10_000
 
     init(doc: CanvasDocument, drawing: PKDrawing, finish: @escaping (CanvasDocument?) -> Void) {
         self.doc = doc
@@ -200,6 +205,7 @@ struct DoneSheet: View {
                 }
                 Section("Note for the agent") {
                     TextField("e.g. move the save button to the top right", text: $note, axis: .vertical).lineLimit(2...6)
+                        .onChange(of: note) { _, v in if v.count > Self.maxText { note = String(v.prefix(Self.maxText)) } }
                 }
                 if !doc.frames.isEmpty {
                     Section(doc.isStoryboard ? "Storyboard" : "Scope") {
@@ -211,6 +217,7 @@ struct DoneSheet: View {
                 }
                 Section {
                     VoiceNoteRow(recorder: recorder, transcript: $voiceNote)
+                        .onChange(of: voiceNote) { _, v in if v.count > Self.maxText { voiceNote = String(v.prefix(Self.maxText)) } }
                 } header: { Text("Voice note") } footer: {
                     Text("Transcribed on this iPad. Edit the text before sending.")
                 }
@@ -233,7 +240,12 @@ struct DoneSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { recorder.stop(); finish(nil) }
+                    Button("Cancel") {
+                        recorder.cancel()
+                        var d = doc
+                        d.note = note
+                        finish(d == doc ? nil : d)
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(sending ? "Saving…" : "Send") { Task { await send() } }
@@ -248,7 +260,7 @@ struct DoneSheet: View {
     private func send() async {
         guard let preview else { return }
         sending = true
-        recorder.stop()
+        await recorder.stopAndWait() // the final transcript lands in voiceNote before we read it
         let voice = voiceNote.trimmingCharacters(in: .whitespacesAndNewlines)
         let ok = await app.commit(doc, drawing: drawing, preview: preview, note: note,
                                   voiceNote: voice.isEmpty ? nil : voice, frameId: frameId, project: project)

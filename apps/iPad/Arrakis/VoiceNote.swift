@@ -6,7 +6,7 @@ import SwiftUI
 /// Push-to-talk voice note, transcribed on device (F11). Microphone runs only while the button is held.
 @MainActor @Observable
 final class VoiceRecorder {
-    enum Status: Equatable { case idle, recording, unavailable(String) }
+    enum Status: Equatable { case idle, starting, recording, finishing, unavailable(String) }
 
     private(set) var status: Status = .idle
     private(set) var partial = ""
@@ -14,9 +14,15 @@ final class VoiceRecorder {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var onFinal: ((String) -> Void)?
+    /// Set when the button is released while permissions/engine are still starting.
+    private var released = false
+
+    var isBusy: Bool { [.starting, .recording, .finishing].contains(status) }
 
     func start(onFinal: @escaping (String) -> Void) async {
-        guard status != .recording else { return }
+        guard !isBusy else { return }
+        status = .starting
+        released = false
         guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
             status = .unavailable("Speech recognition isn't available for this language.")
             return
@@ -50,6 +56,7 @@ final class VoiceRecorder {
             try engine.start()
             partial = ""
             status = .recording
+            if released { stop() } // finger already lifted during startup
             task = recognizer.recognitionTask(with: req) { [weak self] result, error in
                 let text = result?.bestTranscription.formattedString
                 let isFinal = result?.isFinal ?? false
@@ -60,20 +67,45 @@ final class VoiceRecorder {
                 }
             }
         } catch {
-            status = .unavailable("Could not start recording: \(error.localizedDescription)")
             teardown()
+            status = .unavailable("Could not start recording: \(error.localizedDescription)")
         }
     }
 
     /// Stops listening; the final transcript arrives through `onFinal`.
     func stop() {
-        guard status == .recording else { return }
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
-        request?.endAudio()
+        switch status {
+        case .starting:
+            released = true
+        case .recording:
+            status = .finishing
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            request?.endAudio()
+        default:
+            break
+        }
+    }
+
+    /// Stops and waits (up to 3 s) for the final transcript to be delivered.
+    func stopAndWait() async {
+        stop()
+        for _ in 0..<60 where isBusy {
+            try? await Task.sleep(for: .milliseconds(50))
+            if status == .recording { stop() } // startup finished while we waited
+        }
+        if isBusy { finish() }
+    }
+
+    /// Stops without delivering a transcript (sheet dismissed).
+    func cancel() {
+        released = true
+        onFinal = nil
+        if status == .recording || status == .finishing { teardown(); status = .idle }
     }
 
     private func finish() {
+        guard status == .recording || status == .finishing || status == .starting else { return }
         let text = partial
         teardown()
         status = .idle
@@ -104,7 +136,7 @@ struct VoiceNoteRow: View {
                     .background(Capsule().fill(recorder.status == .recording ? Color.red.opacity(0.2) : Color.secondary.opacity(0.12)))
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { _ in
-                            if recorder.status != .recording {
+                            if !recorder.isBusy {
                                 Task { await recorder.start { text in
                                     transcript = [transcript, text].filter { !$0.isEmpty }.joined(separator: " ")
                                 } }

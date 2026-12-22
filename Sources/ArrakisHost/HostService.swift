@@ -47,6 +47,8 @@ public actor HostService {
         var offers: [String: SnapshotOffer] = [:]
         var announcedImages: Set<String> = []
         var announcedReads: Set<String> = []
+        var sending: Set<String> = []
+        var refetch: [String: ImageFetch] = [:]
         var readsSince: Date?
         var task: Task<Void, Never>?
         var lastFrameAt = Date()
@@ -100,12 +102,39 @@ public actor HostService {
     }
 
     private func startListener(port: UInt16?) async throws -> UInt16 {
-        let l = try FrameListener(psk: psk, hostId: hostId, serviceName: serviceName, port: port) { [weak self] conn in
+        let l = try FrameListener(psk: psk, hostId: hostId, serviceName: serviceName, port: port,
+                                  onFailure: { [weak self] reason in Task { await self?.listenerFailed(reason) } }) { [weak self] conn in
             Task { await self?.accept(conn) }
         }
         let bound = try await l.start()
         listener = l
         return bound
+    }
+
+    /// The listener died after start (network reset, interface change): rebind with backoff until it works or we stop.
+    private func listenerFailed(_ reason: String) async {
+        guard pollTask != nil else { return }
+        listener = nil
+        state.listening = false
+        recordError("Listener stopped: \(reason)")
+        writeStatus()
+        var delay: Duration = .seconds(1)
+        while pollTask != nil, listener == nil {
+            try? await Task.sleep(for: delay)
+            guard pollTask != nil, listener == nil else { return }
+            do {
+                let port: UInt16
+                do { port = try await startListener(port: state.port ?? preferredPort) } catch { port = try await startListener(port: nil) }
+                state.listening = true
+                state.port = port
+                state.lastError = nil
+                publish()
+                writeStatus()
+            } catch {
+                recordError("Cannot restart listener: \(error.localizedDescription)")
+                delay = min(delay * 2, .seconds(30))
+            }
+        }
     }
 
     public func stop() {
@@ -203,8 +232,30 @@ public actor HostService {
             return
         }
         switch message {
-        case .snapshotOffer(let offer): try await handleOffer(offer, in: s)
-        case .imageFetch(let f): try await sendImage(f, in: s)
+        case .snapshotOffer(let offer):
+            do {
+                try await handleOffer(offer, in: s)
+            } catch {
+                // Offer-scoped failure: tag it so the iPad can unblock its queue and decide whether to retry.
+                let retryable: Bool
+                switch error {
+                case is ProtocolError: retryable = false
+                case let e as ArrakisError:
+                    switch e {
+                    case .io, .hashMismatch: retryable = true
+                    default: retryable = false
+                    }
+                default: retryable = true
+                }
+                await sendError(s, code: "rejected", message: "Snapshot rejected: \(error.localizedDescription)",
+                                retryable: retryable, correlationId: offer.manifest.snapshotId)
+            }
+        case .imageFetch(let f):
+            // Stream on a separate task so pings and acks keep flowing during a long transfer.
+            // A fetch during an in-flight send (resume after out-of-order/corrupt data) runs when that send ends.
+            guard !s.sending.contains(f.imageId) else { s.refetch[f.imageId] = f; return }
+            s.sending.insert(f.imageId)
+            Task { [weak self] in await self?.runSend(f, in: s) }
         case .imageAck(let a):
             try outbox.markSent(a.imageId)
             if let m = try? outbox.manifest(a.imageId) { state.lastSentImage = m }
@@ -294,6 +345,20 @@ public actor HostService {
 
     // MARK: Image delivery
 
+    private func runSend(_ first: ImageFetch, in s: Session) async {
+        var next: ImageFetch? = first
+        while let fetch = next {
+            do {
+                try await sendImage(fetch, in: s)
+            } catch {
+                await sendError(s, code: "image", message: "Cannot send image \(fetch.imageId): \(error.localizedDescription)",
+                                retryable: true, correlationId: fetch.imageId)
+            }
+            next = s.refetch.removeValue(forKey: first.imageId)
+        }
+        s.sending.remove(first.imageId)
+    }
+
     private func sendImage(_ fetch: ImageFetch, in s: Session) async throws {
         let m = try outbox.manifest(fetch.imageId)
         let url = try outbox.imageURL(m)
@@ -307,6 +372,7 @@ public actor HostService {
             guard !data.isEmpty else { throw ArrakisError.io("image \(m.imageId) shorter than manifest") }
             try await s.conn.send(try Chunk(hash: m.sha256, offset: offset, total: m.byteCount, data: data).frame())
             offset += data.count
+            s.lastFrameAt = Date() // the peer is draining our stream, so it is alive
         }
         if m.byteCount == 0 {
             try await s.conn.send(try Chunk(hash: m.sha256, offset: 0, total: 0, data: Data()).frame())
@@ -328,20 +394,27 @@ public actor HostService {
             s.conn.cancel()
             return
         }
+        // Mark before the await: poll can re-enter (hello, enqueue) while a send is suspended.
         for m in pending where !s.announcedImages.contains(m.imageId) {
+            s.announcedImages.insert(m.imageId)
             do {
                 try await s.conn.send(.imageAvailable(ImageAvailable(manifest: m)))
-                s.announcedImages.insert(m.imageId)
             } catch {
+                s.announcedImages.remove(m.imageId)
+                recordError("Cannot announce image \(m.imageId): \(error.localizedDescription)")
+                // An oversized or unencodable item must not block later ones; a dead connection ends the loop.
+                if error is FramingError || error is EncodingError { continue }
                 return
             }
         }
-        for (id, readAt) in reads.firstReads() where !s.announcedReads.contains(id) {
+        // Oldest first, so the iPad's "read" badges and readsSince watermark advance in order.
+        for (id, readAt) in reads.firstReads().sorted(by: { $0.value < $1.value }) where !s.announcedReads.contains(id) {
             if let since = s.readsSince, readAt <= since { s.announcedReads.insert(id); continue }
+            s.announcedReads.insert(id)
             do {
                 try await s.conn.send(.snapshotRead(SnapshotRead(snapshotId: id, readAt: readAt)))
-                s.announcedReads.insert(id)
             } catch {
+                s.announcedReads.remove(id)
                 return
             }
         }

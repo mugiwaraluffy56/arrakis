@@ -116,8 +116,13 @@ import Testing
         let (storage, _, _) = try setup()
         let staging = storage.snapshots.appendingPathComponent(".staging-crash")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: staging.path)
+        let fresh = storage.snapshots.appendingPathComponent(".staging-inflight")
+        try FileManager.default.createDirectory(at: fresh, withIntermediateDirectories: true)
         try storage.prepare()
         #expect(!FileManager.default.fileExists(atPath: staging.path))
+        // Another process may be mid-write: recent leftovers are kept.
+        #expect(FileManager.default.fileExists(atPath: fresh.path))
     }
 }
 
@@ -165,6 +170,20 @@ import Testing
         let local = root.appendingPathComponent("real.png")
         try TestSupport.png(width: 2, height: 2).write(to: local)
         _ = try outbox.enqueue(fileAt: local.path, message: nil, capture: nil, elements: nil, project: nil)
+    }
+
+    @Test func oversizedElementListIsTrimmedToFitOneControlFrame() throws {
+        let (_, outbox, _) = try setup()
+        let png = try TestSupport.png(width: 30, height: 20)
+        let els = (0..<2000).map { i in
+            ElementBox(selector: "main > section:nth-child(\(i)) > div.card-with-a-long-class-name > div.inner-wrapper-with-another-long-name > button", label: "Button \(i)",
+                       role: "button", testId: "card-\(i)", rect: Rect(x: 0, y: Double(i) * 40, width: 100, height: 30))
+        }
+        let m = try outbox.enqueue(imageData: png, message: nil, capture: nil, elements: els, project: nil)
+        #expect(try ArrakisJSON.encoder().encode(m).count <= OutboxStore.maxManifestBytes)
+        let kept = try #require(m.elements)
+        #expect(!kept.isEmpty && kept.count < els.count)
+        #expect(Array(els.prefix(kept.count)) == kept)
     }
 
     @Test func pendingLimitIsEnforced() throws {

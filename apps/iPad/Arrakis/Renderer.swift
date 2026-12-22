@@ -12,6 +12,7 @@ enum Renderer {
         if !drawing.strokes.isEmpty { rects.append(drawing.bounds) }
         rects += doc.shapes.map { cg($0.bounds).insetBy(dx: -20, dy: -20) }
         rects += doc.frames.map { cg($0.rect) }
+        rects += labelRects(doc).map { $0.insetBy(dx: -8, dy: -8) }
         if let b = doc.base { rects.append(cg(b.transform.apply(Rect(x: 0, y: 0, width: Double(b.pixelWidth), height: Double(b.pixelHeight))))) }
         let canvas = CGRect(x: 0, y: 0, width: doc.size.width, height: doc.size.height)
         guard var u = rects.first else { return rect(canvas) }
@@ -68,10 +69,8 @@ enum Renderer {
             path.lineWidth = 2
             path.setLineDash([8, 6], count: 2, phase: 0)
             path.stroke()
-            var label = storyboard ? "\(f.order + 1). \(f.title)" : f.title
-            if storyboard, let ms = f.durationMs { label += "  \(ms) ms\(f.easing.map { " \($0)" } ?? "")" }
-            (label as NSString).draw(at: CGPoint(x: f.rect.x + 6, y: f.rect.y - 22), withAttributes: [
-                .font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor.darkGray,
+            (frameLabel(f, storyboard: storyboard) as NSString).draw(at: frameLabelOrigin(f), withAttributes: [
+                .font: frameFont, .foregroundColor: UIColor.darkGray,
             ])
             c.restoreGState()
         }
@@ -95,13 +94,43 @@ enum Renderer {
                 line(a, b, width: 2)
                 arrowHead(at: b, from: a, size: 10)
                 arrowHead(at: a, from: b, size: 10)
-                let label = s.value.map { "\(fmt($0))\(s.unit ?? "")" } ?? "?"
-                let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-                text(label, at: CGPoint(x: mid.x + 6, y: mid.y - 22), color: color, size: 16, bold: true)
+                text(measureLabel(s), at: measureLabelOrigin(s), color: color, size: 16, bold: true)
             case .text:
                 text(s.text ?? "", at: a, color: color, size: 20, bold: false)
             }
         }
+    }
+
+    private static let frameFont = UIFont.systemFont(ofSize: 15, weight: .semibold)
+
+    static func frameLabel(_ f: FrameInfo, storyboard: Bool) -> String {
+        var label = storyboard ? "\(f.order + 1). \(f.title)" : f.title
+        if storyboard, let ms = f.durationMs { label += "  \(ms) ms\(f.easing.map { " \($0)" } ?? "")" }
+        return label
+    }
+
+    static func frameLabelOrigin(_ f: FrameInfo) -> CGPoint { CGPoint(x: f.rect.x + 6, y: f.rect.y - 22) }
+
+    static func measureLabel(_ s: Shape) -> String { s.value.map { "\(fmt($0))\(s.unit ?? "")" } ?? "?" }
+
+    static func measureLabelOrigin(_ s: Shape) -> CGPoint {
+        CGPoint(x: (s.from[0] + s.to[0]) / 2 + 6, y: (s.from[1] + s.to[1]) / 2 - 22)
+    }
+
+    /// Where text labels land when drawn, so the export rect never clips them.
+    static func labelRects(_ doc: CanvasDocument) -> [CGRect] {
+        func box(_ s: String, at p: CGPoint, font: UIFont) -> CGRect {
+            CGRect(origin: p, size: (s as NSString).size(withAttributes: [.font: font]))
+        }
+        var out = doc.frames.map { box(frameLabel($0, storyboard: doc.isStoryboard), at: frameLabelOrigin($0), font: frameFont) }
+        for s in doc.shapes {
+            switch s.kind {
+            case .measure: out.append(box(measureLabel(s), at: measureLabelOrigin(s), font: .systemFont(ofSize: 16, weight: .bold)))
+            case .text: out.append(box(s.text ?? "", at: CGPoint(x: s.from[0], y: s.from[1]), font: .systemFont(ofSize: 20)))
+            default: break
+            }
+        }
+        return out
     }
 
     private static func line(_ a: CGPoint, _ b: CGPoint, width: CGFloat) {

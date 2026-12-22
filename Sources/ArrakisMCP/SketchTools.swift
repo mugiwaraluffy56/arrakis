@@ -261,6 +261,10 @@ public struct SketchTools: Sendable {
     }
 
     func resolveProject(_ explicit: String?) throws -> String? {
+        // A server launched with --project is confined to it; an argument can't widen the scope.
+        if let defaultProject, let explicit, explicit != defaultProject {
+            throw ToolError("This Arrakis server is scoped to project '\(defaultProject)'; it cannot access '\(explicit)'.")
+        }
         let p = explicit ?? defaultProject
         if let p, !isValidProject(p) { throw ToolError(ArrakisError.invalidProject(p).localizedDescription) }
         return p
@@ -278,14 +282,7 @@ public struct SketchTools: Sendable {
 extension OutboxStore {
     /// Capture JSON is small; same path rules as images, 2 MiB cap.
     public static func readCaptureFile(at path: String) throws -> Data {
-        guard path.hasPrefix("/") else { throw ToolError("capture_path must be absolute") }
-        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              attrs[.type] as? FileAttributeType == .typeRegular else {
-            throw ToolError("capture_path is not a readable file: \(path)")
-        }
-        guard ((attrs[.size] as? NSNumber)?.intValue ?? 0) <= 2 * 1024 * 1024 else { throw ToolError("capture file over 2 MiB") }
-        return try Data(contentsOf: url)
+        try readUserFile(at: path, maxBytes: 2 * 1024 * 1024)
     }
 }
 

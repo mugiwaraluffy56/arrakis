@@ -37,8 +37,12 @@ public actor SyncClient {
     private var state = ClientState()
     private var wake: CheckedContinuation<Void, Never>?
     private var pathMonitor: NWPathMonitor?
-    /// Snapshots the Mac rejected as conflicting; kept pending and never resent automatically.
+    /// Snapshots the Mac rejected permanently (conflict, invalid); kept pending and never resent automatically.
     private var conflicted: Set<String> = []
+    /// Snapshots that failed with a retryable error; skipped until the next session so one bad item can't block the queue.
+    private var deferred: Set<String> = []
+    /// Images with a fetch in flight this session, so duplicate announces don't trigger duplicate transfers.
+    private var fetching: Set<String> = []
 
     public nonisolated let states: AsyncStream<ClientState>
     private let stateContinuation: AsyncStream<ClientState>.Continuation
@@ -165,6 +169,8 @@ public actor SyncClient {
     // MARK: Session
 
     private func session(_ c: FramedConnection) async throws {
+        deferred = []
+        fetching = []
         try await c.send(.hello(Hello(deviceName: deviceName, readsSince: store.latestReadAt())))
         let pinger = Task {
             while !Task.isCancelled {
@@ -221,12 +227,15 @@ public actor SyncClient {
             break
         case .error(let e):
             state.lastError = e.message
-            if e.code == "conflict", let id = e.correlationId, id == state.uploading {
-                // Never retry a conflicting snapshot forever; leave it pending and surface the error.
-                conflicted.insert(id)
+            if let id = e.correlationId, id == state.uploading {
+                // Offer-scoped failure: unblock the queue. Permanent errors are never resent automatically;
+                // retryable ones wait for the next session.
+                if e.retryable { deferred.insert(id) } else { conflicted.insert(id) }
                 state.uploading = nil
                 publish()
                 try await uploadNextPending(c)
+            } else if let id = e.correlationId, fetching.contains(id) {
+                fetching.remove(id) // the next announce or reconnect retries it
             }
             publish()
         default:
@@ -248,7 +257,8 @@ public actor SyncClient {
     }
 
     private func uploadNextPending(_ c: FramedConnection) async throws {
-        guard state.uploading == nil, let next = store.pending().first(where: { !conflicted.contains($0.id) }) else { return }
+        guard state.uploading == nil,
+              let next = store.pending().first(where: { !conflicted.contains($0.id) && !deferred.contains($0.id) }) else { return }
         state.uploading = next.id
         publish()
         var refs: [FileRef] = []
@@ -298,19 +308,27 @@ public actor SyncClient {
             if existing.isDownloaded {
                 try await c.send(.imageAck(ImageAck(imageId: m.imageId)))
             } else {
-                try await c.send(.imageFetch(ImageFetch(imageId: m.imageId, offset: store.assembler.receivedBytes(m.sha256))))
+                try await fetch(m.imageId, sha256: m.sha256, conn: c)
             }
             return
         }
         try store.saveInbox(InboxItem(manifest: m))
         refresh()
-        try await c.send(.imageFetch(ImageFetch(imageId: m.imageId, offset: store.assembler.receivedBytes(m.sha256))))
+        try await fetch(m.imageId, sha256: m.sha256, conn: c)
     }
 
     private func resumeDownloads(_ c: FramedConnection) async throws {
         for item in store.inbox() where !item.isDownloaded {
-            try await c.send(.imageFetch(ImageFetch(imageId: item.id, offset: store.assembler.receivedBytes(item.manifest.sha256))))
+            try await fetch(item.id, sha256: item.manifest.sha256, conn: c)
         }
+    }
+
+    /// Requests an image from where the local partial ends. `force` re-requests even if a fetch is in flight
+    /// (out-of-order or corrupt data).
+    private func fetch(_ imageId: String, sha256: String, offset: Int? = nil, force: Bool = false, conn c: FramedConnection) async throws {
+        guard force || !fetching.contains(imageId) else { return }
+        fetching.insert(imageId)
+        try await c.send(.imageFetch(ImageFetch(imageId: imageId, offset: offset ?? store.assembler.receivedBytes(sha256))))
     }
 
     private func handleChunk(_ chunk: Chunk, conn c: FramedConnection) async throws {
@@ -323,14 +341,15 @@ public actor SyncClient {
             case .partial:
                 return
             case .outOfOrder(let expected):
-                try await c.send(.imageFetch(ImageFetch(imageId: item.id, offset: expected)))
+                try await fetch(item.id, sha256: chunk.hash, offset: expected, force: true, conn: c)
             case .complete(let url):
+                fetching.remove(item.id)
                 try store.completeDownload(item.id, from: url, at: Date())
                 refresh()
                 try await c.send(.imageAck(ImageAck(imageId: item.id)))
             }
         } catch ArrakisError.hashMismatch {
-            try await c.send(.imageFetch(ImageFetch(imageId: item.id, offset: 0)))
+            try await fetch(item.id, sha256: chunk.hash, offset: 0, force: true, conn: c)
         }
     }
 

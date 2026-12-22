@@ -175,9 +175,14 @@ public final class FrameListener: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "arrakis.listener")
     private var readyContinuation: CheckedContinuation<UInt16, Error>?
+    private let onFailure: (@Sendable (String) -> Void)?
+    private var stopped = false
 
+    /// `onFailure` fires once if the listener dies after it was ready (e.g. network stack reset), so the owner can restart it.
     public init(psk: Data, hostId: String, serviceName: String?, port: UInt16? = nil,
+                onFailure: (@Sendable (String) -> Void)? = nil,
                 onConnection: @escaping @Sendable (FramedConnection) -> Void) throws {
+        self.onFailure = onFailure
         let params = TransportSecurity.parameters(psk: psk, identity: hostId)
         params.allowLocalEndpointReuse = true
         if let port, let p = NWEndpoint.Port(rawValue: port) {
@@ -205,17 +210,11 @@ public final class FrameListener: @unchecked Sendable {
                             self.readyContinuation = nil
                             c.resume(returning: self.listener.port?.rawValue ?? 0)
                         }
-                    case .failed(let error):
-                        if let c = self.readyContinuation {
-                            self.readyContinuation = nil
-                            c.resume(throwing: TransportError.listenerFailed(error.localizedDescription))
-                        }
-                        self.listener.cancel()
-                    case .waiting(let error):
-                        if let c = self.readyContinuation {
-                            self.readyContinuation = nil
-                            c.resume(throwing: TransportError.listenerFailed(error.localizedDescription))
-                        }
+                    case .failed(let error), .waiting(let error):
+                        // A waiting listener never accepts; treat it like failure and let the owner rebind.
+                        self.finish(TransportError.listenerFailed(error.localizedDescription))
+                    case .cancelled:
+                        self.finish(TransportError.listenerFailed("listener cancelled"))
                     default: break
                     }
                 }
@@ -224,8 +223,29 @@ public final class FrameListener: @unchecked Sendable {
         }
     }
 
+    /// Runs on `queue`. Resolves a pending start, or reports a post-ready failure once.
+    private func finish(_ error: TransportError) {
+        if let c = readyContinuation {
+            readyContinuation = nil
+            c.resume(throwing: error)
+        } else if !stopped {
+            onFailure?(error.localizedDescription)
+        }
+        if !stopped {
+            stopped = true
+            listener.stateUpdateHandler = nil
+            listener.newConnectionHandler = nil
+            listener.cancel()
+        }
+    }
+
     public func stop() {
         queue.async {
+            self.stopped = true
+            if let c = self.readyContinuation {
+                self.readyContinuation = nil
+                c.resume(throwing: TransportError.listenerFailed("listener stopped"))
+            }
             self.listener.cancel()
             self.listener.stateUpdateHandler = nil
             self.listener.newConnectionHandler = nil

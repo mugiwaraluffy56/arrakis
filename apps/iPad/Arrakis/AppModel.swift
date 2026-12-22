@@ -110,10 +110,11 @@ final class AppModel {
     }
 
     /// Opens an inbox image as a new review canvas (or returns the one already made for it).
-    func openForReview(_ item: InboxItem) {
+    @discardableResult
+    func openForReview(_ item: InboxItem) -> Bool {
         if let existing = item.canvasId, canvases.contains(where: { $0.id == existing }) {
             selectedCanvasId = existing
-            return
+            return true
         }
         do {
             let url = try link.store.inboxImageURL(item)
@@ -122,9 +123,15 @@ final class AppModel {
             let doc = try makeReviewCanvas(imageData: data, info: info, title: item.manifest.message ?? "Review",
                                            capture: item.manifest.capture, elements: item.manifest.elements,
                                            sourceImageId: item.id, project: item.manifest.project)
-            Task { try? await link.markOpened(item.id, canvasId: doc.id) }
+            Task {
+                do { try await link.markOpened(item.id, canvasId: doc.id) } catch {
+                    alert = "Opened, but could not mark as read: \(error.localizedDescription)"
+                }
+            }
+            return true
         } catch {
             alert = "Cannot open image: \(error.localizedDescription)"
+            return false
         }
     }
 

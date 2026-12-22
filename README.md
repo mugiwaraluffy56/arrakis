@@ -19,10 +19,12 @@ scripts/install.sh --claude --codex   # Mac app + MCP server; drop the flags to 
 iPad:
 
 ```bash
-xcodegen generate && open Arrakis.xcodeproj
+scripts/install-ipad.sh <TEAM_ID>   # iPad on USB-C, unlocked; Team ID from Xcode → Settings → Accounts
 ```
 
-Select the **ArrakisPad** scheme and your iPad, set your Team under Signing, then Run. On the Mac, open the menu bar icon and choose **Pair iPad…**. On the iPad, go to **Settings → Scan pairing code**.
+First install only: on the iPad, trust your developer profile under **Settings → General → VPN & Device Management**. A free Personal Team build expires after 7 days; rerun the script to renew. (Or run `xcodegen generate && open Arrakis.xcodeproj`, pick the **ArrakisPad** scheme, set your Team and Run.)
+
+On the Mac, open the menu bar icon and choose **Pair iPad…**. On the iPad, go to **Settings → Scan pairing code**.
 
 ## Use
 

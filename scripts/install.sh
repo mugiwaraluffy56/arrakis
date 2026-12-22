@@ -32,8 +32,14 @@ echo "    $BIN_DIR/arrakis-mcp"
 
 echo "==> Building Mac app"
 xcodegen generate >/dev/null
+# A stable Apple Development identity keeps the Keychain "Always Allow" grant across rebuilds;
+# ad-hoc signing (the fallback) changes identity every build and re-prompts.
+SIGN_ARGS=()
+if security find-identity -v -p codesigning 2>/dev/null | grep -q '"Apple Development'; then
+  SIGN_ARGS=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Development")
+fi
 xcodebuild -project Arrakis.xcodeproj -scheme ArrakisMac -configuration Release \
-  -derivedDataPath .build/xcode build >/dev/null
+  -derivedDataPath .build/xcode "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}" build >/dev/null
 APP=".build/xcode/Build/Products/Release/Arrakis.app"
 [ -d "$APP" ] || { echo "build produced no app at $APP" >&2; exit 1; }
 mkdir -p "$APP_DEST"

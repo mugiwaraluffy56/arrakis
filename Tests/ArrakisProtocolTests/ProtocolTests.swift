@@ -42,6 +42,9 @@ import ArrakisCore
     @Test func chunkRejectsBadRange() throws {
         let c = Chunk(hash: String(repeating: "a", count: 64), offset: 10, total: 5, data: Data([1]))
         #expect(throws: ProtocolError.self) { try Chunk(frame: c.frame()) }
+        // offset + count would overflow Int: must be rejected, not trap.
+        let huge = Chunk(hash: String(repeating: "a", count: 64), offset: Int.max, total: Int.max, data: Data([1]))
+        #expect(throws: ProtocolError.self) { try Chunk(frame: huge.frame()) }
     }
 }
 

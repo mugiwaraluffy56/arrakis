@@ -109,9 +109,11 @@ struct CanvasHostView: UIViewRepresentable {
         context.coordinator.textTap?.isEnabled = tool == .text
         // With finger drawing (or a shape tool) one finger is taken; pan/zoom with two.
         canvas.panGestureRecognizer.minimumNumberOfTouches = (fingerDrawing || !inkMode) ? 2 : 1
+        // contentSize is in zoomed points; touching it on every update would fight pinch-zoom.
         let size = CGSize(width: doc.size.width, height: doc.size.height)
-        if canvas.contentSize != CGSize(width: size.width * canvas.zoomScale, height: size.height * canvas.zoomScale) {
-            canvas.contentSize = size
+        if context.coordinator.docSize != size {
+            context.coordinator.docSize = size
+            canvas.contentSize = CGSize(width: size.width * canvas.zoomScale, height: size.height * canvas.zoomScale)
         }
         context.coordinator.paper?.doc = doc
         context.coordinator.paper?.image = baseImage
@@ -121,6 +123,7 @@ struct CanvasHostView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, PKCanvasViewDelegate {
         var parent: CanvasHostView
+        var docSize: CGSize?
         weak var paper: PaperView?
         weak var shapePan: UIPanGestureRecognizer?
         weak var textTap: UITapGestureRecognizer?

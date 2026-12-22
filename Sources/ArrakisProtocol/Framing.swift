@@ -111,7 +111,7 @@ public struct Chunk: Sendable, Equatable {
         offset = u64(32)
         total = u64(40)
         data = p.subdata(in: (s + 48)..<p.endIndex)
-        guard offset >= 0, total >= 0, offset + data.count <= total else { throw ProtocolError.invalid("chunk range") }
+        guard offset >= 0, total >= 0, offset <= total, data.count <= total - offset else { throw ProtocolError.invalid("chunk range") }
     }
 
     static func hexToBytes(_ hex: String) -> [UInt8]? {

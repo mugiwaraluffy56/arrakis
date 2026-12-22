@@ -93,10 +93,16 @@ public enum AtomicFile {
     }
 
     /// Removes leftover `.tmp-*` files and `.staging-*` directories from an interrupted write.
-    public static func cleanLeftovers(in dir: URL) {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
+    /// Only entries older than `minAge` are removed, so a concurrent writer in another process
+    /// (host and several MCP servers share the directory) never loses an in-progress write.
+    public static func cleanLeftovers(in dir: URL, minAge: TimeInterval = 600, now: Date = Date()) {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
         for name in names where name.hasPrefix(".tmp-") || name.hasPrefix(".staging-") {
-            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+            let url = dir.appendingPathComponent(name)
+            let modified = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date ?? .distantPast
+            guard now.timeIntervalSince(modified) >= minAge else { continue }
+            try? fm.removeItem(at: url)
         }
     }
 }

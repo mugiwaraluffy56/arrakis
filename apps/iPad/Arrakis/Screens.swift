@@ -107,8 +107,7 @@ struct InboxView: View {
             } else {
                 List(app.sync.inbox) { item in
                     Button {
-                        app.openForReview(item)
-                        if let id = app.selectedCanvasId { open(id) }
+                        if app.openForReview(item), let id = app.selectedCanvasId { open(id) }
                     } label: { InboxRow(item: item) }
                     .disabled(!item.isDownloaded)
                 }
