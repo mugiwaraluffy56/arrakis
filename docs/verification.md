@@ -67,11 +67,12 @@ Hardware: iPad Air 11-inch (M3), iPadOS 27.1, Apple Pencil; MacBook Pro (notched
 | Agent image opens on screen by itself on arrival | Pass |
 | F09: Mac window "Send window…" → delivered and opened on the iPad | Pass |
 | F11: storyboard drawn live; Codex `get_sketch` reports live storyboard, 3 steps, which steps have ink | Pass |
+| F10: Done with Project "arrakis"; agent with `--project arrakis` lists it, agent with `--project other` does not (untagged sketches visible to both, by design) | Pass |
 | F08: Playwright full-page capture → iPad → ink circle on Save → `get_sketch` names `[data-testid="save"]` "Save", not Cancel | Pass |
 
 Found on device and fixed: canvas paper hidden under PencilKit's opaque background and fit-to-view drifting down to 0.1 zoom (`a7a3351`); shape/measure/text/frame tools removed by product decision. Earlier: menu bar item hidden behind the notch (added an Arrakis window with the same controls, `f746cff`); ad-hoc signing re-prompted for Keychain access on every rebuild (`install.sh` now signs with the Apple Development identity).
 
-Not yet exercised on device: two-repo project routing (F10), covered by automated tests only. F07 was dropped. Performance has not been measured on hardware.
+All shipped slices exercised on device; F07 was dropped. Known gaps: the iPad learns new project tags only on reconnect, and after a Mac host restart the iPad took about 50 s to reconnect (not yet investigated). Performance has not been measured on hardware.
 
 ## Agent implementation brief
 
