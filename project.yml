@@ -1,0 +1,85 @@
+name: Arrakis
+options:
+  bundleIdPrefix: dev.arrakis
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+packages:
+  Arrakis:
+    path: .
+targets:
+  ArrakisMac:
+    type: application
+    platform: macOS
+    sources: [apps/macOS/Arrakis]
+    dependencies:
+      - package: Arrakis
+        product: ArrakisHost
+      - package: Arrakis
+        product: ArrakisCore
+      - package: Arrakis
+        product: ArrakisProtocol
+      - sdk: ScreenCaptureKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: Arrakis
+        PRODUCT_BUNDLE_IDENTIFIER: dev.arrakis.mac
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Arrakis
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Arrakis listens on your local network so your paired iPad can send sketches.
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: NO
+    info:
+      path: apps/macOS/Info.plist
+      properties:
+        NSBonjourServices: [_arrakis._tcp]
+        LSUIElement: true
+        NSLocalNetworkUsageDescription: Arrakis listens on your local network so your paired iPad can send sketches.
+  ArrakisPad:
+    type: application
+    platform: iOS
+    sources: [apps/iPad/Arrakis]
+    dependencies:
+      - package: Arrakis
+        product: ArrakisClient
+      - package: Arrakis
+        product: ArrakisCore
+      - package: Arrakis
+        product: ArrakisProtocol
+    settings:
+      base:
+        PRODUCT_NAME: Arrakis
+        PRODUCT_BUNDLE_IDENTIFIER: dev.arrakis.pad
+        TARGETED_DEVICE_FAMILY: "2"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: apps/iPad/Info.plist
+      properties:
+        CFBundleDisplayName: Arrakis
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSBonjourServices: [_arrakis._tcp]
+        NSLocalNetworkUsageDescription: Arrakis connects to your paired Mac on the local network to send sketches and receive screenshots.
+        NSCameraUsageDescription: Arrakis uses the camera only to scan the pairing code shown on your Mac.
+        NSMicrophoneUsageDescription: Arrakis records a voice note only while you hold the talk button.
+        NSSpeechRecognitionUsageDescription: Arrakis transcribes your voice note on this iPad so you can attach it to a sketch.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
