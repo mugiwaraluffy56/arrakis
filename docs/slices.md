@@ -11,7 +11,7 @@ Each slice ships end-to-end behavior, failure handling and tests, building on th
 | F04 | P0 | MCP `get_sketch` and `list_sketches` | #5 |
 | F05 | P0 | `send_to_ipad`, inbox and screenshot annotation | #6 |
 | F06 | P0 release gate | Reliability, history and export | #7 |
-| F07 | P1 | Visual tools and precision | #8 |
+| F07 | — | ~~Visual tools and precision~~ (dropped) | #8 |
 | F08 | P1 | Browser capture helper and DOM anchors | #9 |
 | F09 | P1 | Mac menu bar send / capture | #10 |
 | F10 | P1 | Multi-project routing | #11 |
@@ -68,7 +68,9 @@ Each slice ships end-to-end behavior, failure handling and tests, building on th
 - **Experience:** actionable errors, no lost committed snapshot, recoverable drafts.
 - **Acceptance:** full [failures.md](failures.md) matrix; 50 complete loops with network interruptions and restarts; soak with 100+ snapshots; zero lost or duplicated snapshots.
 
-### F07 — Visual tools and precision (P1)
+### F07 — Visual tools and precision (dropped)
+
+Dropped 2026-12-23 after device testing: shape, measure, text and frame tools added friction over plain ink. The canvas is ink only; storyboards keep their preset frames. `get_sketch` still describes shapes and frames found in older canvases. Original scope, for reference:
 
 - **Feature:** rectangles, arrows, lines, measurement tool with explicit units, multiple frames, selection groups.
 - **Behavior:** stable object IDs, z-order, exact dimensions exported in `get_sketch` text.

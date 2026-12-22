@@ -9,17 +9,12 @@ struct CanvasScreen: View {
     @State var doc: CanvasDocument
     @State private var drawing: PKDrawing
     @State private var baseImage: UIImage?
-    @State private var tool: CanvasTool = .ink
-    @State private var request: CanvasRequest?
     @State private var showDone = false
     @State private var showItems = false
     @State private var controller = CanvasController()
     @State private var saveTask: Task<Void, Never>?
     @State private var liveTask: Task<Void, Never>?
     @State private var lastLivePush = Date.distantPast
-    @State private var textValue = ""
-    @State private var measureValue = ""
-    @State private var measureUnit = "px"
 
     init(doc: CanvasDocument, store: CanvasStore) {
         _doc = State(initialValue: doc)
@@ -28,9 +23,10 @@ struct CanvasScreen: View {
     }
 
     var body: some View {
-        CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, tool: tool, fingerDrawing: fingerDrawing,
+        CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, fingerDrawing: fingerDrawing,
                        onDrawingChanged: { d in drawing = d; scheduleSave(); scheduleLive() },
-                       onRequest: { request = $0 }, controller: controller)
+                       controller: controller)
+            .background(Color(uiColor: .systemGray5))
             .ignoresSafeArea(.container, edges: .bottom)
             .onAppear {
                 controller.mutate = { change in
@@ -53,32 +49,6 @@ struct CanvasScreen: View {
                 }
             }
             .sheet(isPresented: $showItems) { ItemsSheet(doc: $doc, controller: controller) }
-            .alert("Text", isPresented: Binding(get: { if case .text = request { true } else { false } }, set: { if !$0 { request = nil } })) {
-                TextField("Label", text: $textValue)
-                Button("Add") {
-                    if case .text(let p) = request, !textValue.isEmpty {
-                        controller.addShape(ArrakisCore.Shape(kind: .text, from: [p.x, p.y], to: [p.x, p.y], text: textValue,
-                                                  z: (doc.shapes.map(\.z).max() ?? 0) + 1))
-                    }
-                    textValue = ""; request = nil
-                }
-                Button("Cancel", role: .cancel) { textValue = ""; request = nil }
-            }
-            .alert("Measurement", isPresented: Binding(get: { if case .measure = request { true } else { false } }, set: { if !$0 { request = nil } })) {
-                TextField("Value (leave empty if unknown)", text: $measureValue).keyboardType(.decimalPad)
-                TextField("Unit", text: $measureUnit)
-                Button("Add") {
-                    if case .measure(let a, let b) = request {
-                        let v = Double(measureValue.replacingOccurrences(of: ",", with: "."))
-                        controller.addShape(ArrakisCore.Shape(kind: .measure, from: [a.x, a.y], to: [b.x, b.y], value: v,
-                                                  unit: v == nil ? nil : measureUnit, z: (doc.shapes.map(\.z).max() ?? 0) + 1))
-                    }
-                    measureValue = ""; request = nil
-                }
-                Button("Cancel", role: .cancel) { measureValue = ""; request = nil }
-            } message: {
-                Text("Typed values are sent as exact. Without a value the agent treats the length as approximate.")
-            }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -89,15 +59,6 @@ struct CanvasScreen: View {
                 .keyboardShortcut("z", modifiers: [.command, .shift]).accessibilityLabel("Redo")
             Button { controller.zoomToFit() } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }
                 .accessibilityLabel("Zoom to fit")
-        }
-        ToolbarItem(placement: .principal) {
-            Picker("Tool", selection: $tool) {
-                ForEach(CanvasTool.allCases) { t in
-                    Text(t.label).tag(t)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 600)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { showItems = true } label: { Image(systemName: "list.bullet.rectangle") }
@@ -129,9 +90,6 @@ struct CanvasScreen: View {
             }
             if !app.isConnected && app.sync.pendingCount > 0 {
                 Text("· Saved on iPad. Will send when the Mac reconnects.").font(.caption).foregroundStyle(.secondary)
-            }
-            if tool != .ink {
-                Text("· Drag to add \(tool.label.lowercased()); two fingers to pan").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
         }
@@ -300,7 +258,7 @@ struct ItemsSheet: View {
                         }))
                 }
                 Section(doc.isStoryboard ? "Steps" : "Frames") {
-                    if doc.frames.isEmpty { Text("Use the Frame tool to drag out a frame.").foregroundStyle(.secondary) }
+                    if doc.frames.isEmpty { Text("No frames. Turn on Storyboard to work in steps.").foregroundStyle(.secondary) }
                     ForEach($doc.frames.sorted { $0.wrappedValue.order < $1.wrappedValue.order }) { $f in
                         VStack(alignment: .leading) {
                             TextField("Title", text: $f.title)
@@ -322,14 +280,13 @@ struct ItemsSheet: View {
                         }
                     }
                 }
-                Section("Shapes") {
-                    if doc.shapes.isEmpty { Text("No shapes yet.").foregroundStyle(.secondary) }
-                    ForEach(doc.shapes) { s in
-                        HStack {
-                            Image(systemName: CanvasTool(rawValue: s.kind.rawValue)?.symbol ?? "square")
+                if !doc.shapes.isEmpty {
+                    // Shapes from older canvases (the shape tools were removed); they can still be deleted.
+                    Section("Shapes") {
+                        ForEach(doc.shapes) { s in
                             Text(describe(s))
+                                .swipeActions { Button("Delete", role: .destructive) { controller.removeShape(s.id) } }
                         }
-                        .swipeActions { Button("Delete", role: .destructive) { controller.removeShape(s.id) } }
                     }
                 }
             }

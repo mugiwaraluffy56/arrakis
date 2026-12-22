@@ -41,7 +41,7 @@ Start each agent's MCP server with `--project <tag>`. Tags are announced to the 
 Rules:
 
 - Sidebar collapsible in landscape; sheet/overlay in portrait. Content and zoom survive rotation.
-- Tools: pencil, marker, eraser, lasso, undo/redo, color/width, text; zoom to fit. Shapes and rulers come in F07.
+- Tools: PencilKit ink only (pen, marker, eraser, lasso, ruler, color/width), undo/redo, zoom to fit. No shape, text or frame tools (removed 2026-12-23 after device testing: ink is faster and clearer). Typed notes go in the Done sheet.
 - Review canvas: locked base image, independent ink layer, original/annotated toggle.
 - **Done** shows a preview of the exact image the agent will see.
 - Status distinguishes *Saved on iPad*, *Sending*, *On Mac*. Never claims the agent has seen anything until the agent actually read it (`readAt` from the Mac).
