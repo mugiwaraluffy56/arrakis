@@ -57,12 +57,11 @@ struct CanvasScreen: View {
         // No top bar: the canvas runs edge to edge and every control floats.
         ZStack {
             CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, fingerDrawing: fingerDrawing,
-                           onDrawingChanged: drawingChanged, controller: controller)
+                           onDrawingChanged: drawingChanged, controller: controller, colorScheme: colorScheme)
                 .ignoresSafeArea()
-            // Controls match the drawing surface, which stays light over a screenshot.
-            overlays.environment(\.colorScheme, surfaceScheme)
+            overlays
         }
-        .background(Theme.paper.ignoresSafeArea().environment(\.colorScheme, surfaceScheme))
+        .background(Theme.paper.ignoresSafeArea())
         .onAppear {
             controller.mutate = { change in
                 change(&doc)
@@ -101,8 +100,6 @@ struct CanvasScreen: View {
     // MARK: Top bar
 
     /// Everything the old top bar held, in one menu behind the Arrakis mark (bottom-left).
-    private var surfaceScheme: ColorScheme { doc.base != nil ? .light : colorScheme }
-
     private var homeMenu: some View {
         Menu {
             Section(doc.title) {

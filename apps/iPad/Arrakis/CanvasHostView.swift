@@ -11,6 +11,8 @@ struct CanvasHostView: UIViewRepresentable {
     let fingerDrawing: Bool
     let onDrawingChanged: (PKDrawing) -> Void
     let controller: CanvasController
+    /// App appearance; a change re-runs updateUIView so the dot grid recolors without waiting for a scroll.
+    let colorScheme: ColorScheme
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -18,8 +20,6 @@ struct CanvasHostView: UIViewRepresentable {
         let canvas = LayoutAwareCanvasView()
         canvas.onLayout = { [weak coordinator = context.coordinator] c in coordinator?.didLayout(c) }
         // Follows light/dark: PencilKit shows dark inks inverted in dark mode; exports always render light.
-        // Canvases over a screenshot stay light, or inverted (white) ink would vanish on the white image.
-        if doc.base != nil { canvas.overrideUserInterfaceStyle = .light }
         // Transparent: PencilKit's own background would cover the grid and paper views beneath the ink.
         // The paper color is drawn by SwiftUI behind this view.
         canvas.backgroundColor = .clear
@@ -219,12 +219,13 @@ final class DotGridView: UIView {
         while spacing > 44 { spacing /= 2 }
         // Whole device pixels per cell, so the pattern doesn't drift across the screen.
         let step = max(1, (spacing * scale).rounded()) / scale
-        let style = s.traitCollection.userInterfaceStyle
+        let traits = s.traitCollection
+        let style = traits.userInterfaceStyle
         if step != self.step || scale != displayScale || style != self.style {
             self.step = step
             displayScale = scale
             self.style = style
-            let dot = Theme.dotUI.resolvedColor(with: s.traitCollection)
+            let dot = Theme.dotUI.resolvedColor(with: traits)
             backgroundColor = UIColor(patternImage: Self.tile(step: step, scale: scale, dot: dot))
         }
         let visible = s.bounds

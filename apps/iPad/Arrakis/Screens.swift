@@ -26,7 +26,13 @@ struct RootView: View {
         .font(Theme.font(16))
         .foregroundStyle(Theme.ink)
         .tint(Theme.ink)
-        .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+        // Applied to the window: preferredColorScheme(nil) doesn't reliably return to the system setting.
+        .onChange(of: appearance, initial: true) { _, a in
+            let style: UIUserInterfaceStyle = a == "light" ? .light : a == "dark" ? .dark : .unspecified
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                for w in scene.windows { w.overrideUserInterfaceStyle = style }
+            }
+        }
         .sheet(item: $sheet) { s in
             NavigationStack {
                 Group {
