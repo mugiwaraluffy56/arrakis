@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates every app icon PNG/PDF in the asset catalogs from the SVG masters in brand/.
+# Regenerates the vector images in the asset catalogs from brand/ and renders previews of brand/AppIcon.icon.
 # Requires rsvg-convert (brew install librsvg).
 set -euo pipefail
 
@@ -17,18 +17,18 @@ pdf() { # svg, out
   rsvg-convert -f pdf -o "$2" "$1" || { echo "make-icons: failed rendering $1 to PDF" >&2; exit 1; }
 }
 
-mkdir -p "$pad/AppIcon.appiconset" "$pad/ArrakisMark.imageset" \
-         "$mac/AppIcon.appiconset" "$mac/MenuBarIcon.imageset" "$mac/MenuBarIconIdle.imageset" "$mac/ArrakisMark.imageset"
+mkdir -p "$pad/ArrakisMark.imageset" "$mac/MenuBarIcon.imageset" "$mac/MenuBarIconIdle.imageset" "$mac/ArrakisMark.imageset"
 
-# iPad: single 1024 universal icon with light, dark and tinted appearances.
-png "$brand/app-icon.svg"        1024 "$pad/AppIcon.appiconset/AppIcon.png"
-png "$brand/app-icon-dark.svg"   1024 "$pad/AppIcon.appiconset/AppIcon-Dark.png"
-png "$brand/app-icon-tinted.svg" 1024 "$pad/AppIcon.appiconset/AppIcon-Tinted.png"
-
-# macOS: 16-512 at @1x and @2x from the rounded-rect master.
-for size in 16 32 128 256 512; do
-  png "$brand/app-icon-macos.svg" "$size"         "$mac/AppIcon.appiconset/AppIcon-${size}.png"
-  png "$brand/app-icon-macos.svg" "$((size * 2))" "$mac/AppIcon.appiconset/AppIcon-${size}@2x.png"
+# App icon: AppIcon.icon is compiled by Xcode for both targets; render previews of every appearance to check it.
+ictool="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
+[ -x "$ictool" ] || { echo "make-icons: ictool not found at $ictool (needs Xcode 26 or later)" >&2; exit 1; }
+mkdir -p "$brand/preview"
+for r in Default Dark ClearLight ClearDark TintedLight TintedDark; do
+  for platform in iOS macOS; do
+    "$ictool" "$brand/AppIcon.icon" --export-image --output-file "$brand/preview/$platform-$r.png" --platform "$platform" \
+      --rendition "$r" --width 1024 --height 1024 --scale 1 >/dev/null \
+      || { echo "make-icons: ictool failed rendering $platform $r" >&2; exit 1; }
+  done
 done
 
 # Vector images: menu bar template glyph and the mark with a dark-appearance variant.

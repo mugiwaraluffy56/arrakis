@@ -8,14 +8,11 @@ The mark is a friendly ghost drawn on a 42×40 unit grid. Its geometry matches `
 |------|-----|
 | `mark-ink.svg` | Mark for light backgrounds: ink body, paper face |
 | `mark-paper.svg` | Mark for dark backgrounds: light ink body, dark paper face |
-| `app-icon.svg` | iPad app icon, full-bleed 1024 square on paper |
-| `app-icon-dark.svg` | iPad app icon, dark appearance |
-| `app-icon-tinted.svg` | iPad app icon, tinted appearance (grayscale on black) |
-| `app-icon-macos.svg` | Mac app icon, 824 rounded rect on the 1024 macOS grid with drop shadow |
+| `AppIcon.icon` | App icon for both apps (Icon Composer document, Liquid Glass). Two layers on a 1024 canvas: `body.svg` (glass) and `face.svg`, paper background; dark appearance swaps to a light body with a dark face. The system derives clear and tinted looks. Edit in Xcode's Icon Composer or by hand (`icon.json`) |
 | `menubar.svg` | Menu bar template glyph (21×17 pt), face and eyes knocked out |
 | `menubar-idle.svg` | Same glyph at 45% opacity, shown while no iPad is connected |
 
-Run `scripts/make-icons.sh` (needs `rsvg-convert`, `brew install librsvg`) to regenerate every PNG and PDF in `apps/iPad/Arrakis/Assets.xcassets` and `apps/macOS/Arrakis/Assets.xcassets` from these masters.
+Run `scripts/make-icons.sh` (needs `rsvg-convert`, `brew install librsvg`) to regenerate the menu bar and mark PDFs in `apps/iPad/Arrakis/Assets.xcassets` and `apps/macOS/Arrakis/Assets.xcassets`, and preview PNGs of `AppIcon.icon` (every appearance, rendered by Apple's `ictool`) in `brand/preview/` (git-ignored). Both targets compile `AppIcon.icon` directly (`project.yml`).
 
 ## Colors
 

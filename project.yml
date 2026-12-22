@@ -19,7 +19,7 @@ targets:
   ArrakisMac:
     type: application
     platform: macOS
-    sources: [apps/macOS/Arrakis]
+    sources: [apps/macOS/Arrakis, brand/AppIcon.icon]
     dependencies:
       - package: Arrakis
         product: ArrakisHost
@@ -50,7 +50,7 @@ targets:
   ArrakisPad:
     type: application
     platform: iOS
-    sources: [apps/iPad/Arrakis]
+    sources: [apps/iPad/Arrakis, brand/AppIcon.icon]
     dependencies:
       - package: Arrakis
         product: ArrakisClient
