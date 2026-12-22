@@ -1,0 +1,11 @@
+{
+  "name": "arrakis-capture",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright helper that captures a page screenshot plus capture metadata and DOM boxes for Arrakis send_to_ipad.",
+  "type": "module",
+  "bin": { "arrakis-capture": "capture.mjs" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "playwright": "1.58.0" }
+}
