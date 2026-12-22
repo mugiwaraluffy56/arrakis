@@ -20,7 +20,7 @@
 | Integrity | zero ACKed snapshots lost in fault tests |
 | Model usage | zero; only the user's agent calls cost tokens |
 
-Measure with signposts and Instruments on the actual M4 Mac and iPad Air M3; record deviations.
+Measure with signposts and Instruments on real hardware (see the test devices below); record deviations.
 
 ## Per-PR gates
 

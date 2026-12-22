@@ -6,3 +6,4 @@ DerivedData/
 node_modules/
 .DS_Store
 brand/preview/
+.claude/

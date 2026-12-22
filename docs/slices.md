@@ -24,7 +24,7 @@ Each slice ships end-to-end behavior, failure handling and tests, building on th
 - **Feature:** minimal iPad PencilKit canvas, Mac host, MCP server with `get_sketch` and `send_to_ipad`, deployed to the physical iPad and Mac.
 - **Behavior:** read device OS versions and set minimum targets; verify Personal Team signing; verify TLS-PSK on Network.framework between physical devices; verify Codex and Claude Code both deliver MCP image content to the model.
 - **Experience:** unpolished; one canvas, a Done button, an inbox list.
-- **Acceptance:** freehand stroke on iPad → Done → Claude Code `get_sketch` describes it correctly; same with Codex; agent `send_to_ipad` screenshot appears on iPad, gets annotated, and the agent reads the annotation. Timings and every missing capability recorded in `docs/f00-findings.md`.
+- **Acceptance:** freehand stroke on iPad → Done → Claude Code `get_sketch` describes it correctly; same with Codex; agent `send_to_ipad` screenshot appears on iPad, gets annotated, and the agent reads the annotation. Results recorded in `docs/verification.md`.
 
 ### F01 — Pairing, discovery and reconnect (P0)
 
