@@ -4,74 +4,51 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum SidebarItem: Hashable {
-    case canvas(String)
-    case inbox
-    case history
-    case settings
-}
-
+/// One full-screen canvas; Inbox, History and Settings open as sheets from its top bar.
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    @State private var selection: SidebarItem?
+    @State private var sheet: RootSheet?
     @State private var photoItem: PhotosPickerItem?
+    @State private var pickingPhoto = false
     @State private var importingFile = false
 
     var body: some View {
-        @Bindable var app = app
-        NavigationSplitView {
-            List(selection: $selection) {
-                Section {
-                    NavigationLink(value: SidebarItem.inbox) {
-                        Label("Inbox", systemImage: "tray")
-                            .badge(app.sync.unreadCount)
-                    }
-                    NavigationLink(value: SidebarItem.history) { Label("History", systemImage: "clock") }
-                    NavigationLink(value: SidebarItem.settings) {
-                        Label("Settings", systemImage: app.pairing == nil ? "exclamationmark.circle" : "gear")
-                    }
-                }
-                Section("Canvases") {
-                    ForEach(app.canvases) { c in
-                        NavigationLink(value: SidebarItem.canvas(c.id)) {
-                            Label(c.title, systemImage: c.base != nil ? "photo" : c.isStoryboard ? "film" : "scribble")
-                        }
-                        .contextMenu { Button("Delete", role: .destructive) { app.delete(c) } }
-                    }
-                }
-            }
-            .navigationTitle("Arrakis")
-            .toolbar {
-                Menu {
-                    Button("New sketch", systemImage: "scribble") { select(app.newCanvas()) }
-                    Button("New storyboard", systemImage: "film") { select(app.newCanvas(storyboard: true)) }
-                    PhotosPicker(selection: $photoItem, matching: .images) { Label("Import photo", systemImage: "photo") }
-                    Button("Import file", systemImage: "folder") { importingFile = true }
-                } label: { Image(systemName: "plus") }
-                .accessibilityLabel("New canvas")
-            }
-        } detail: {
-            switch selection {
-            case .inbox: InboxView { selection = .canvas($0) }
-            case .history: HistoryView()
-            case .settings: SettingsView()
-            case .canvas(let id):
-                if let doc = app.canvases.first(where: { $0.id == id }) {
-                    NavigationStack { CanvasScreen(doc: doc, store: app.canvasStore).id(doc.id) }
-                } else {
-                    ContentUnavailableView("Canvas not found", systemImage: "questionmark")
-                }
-            case nil:
-                ContentUnavailableView("Pick a canvas", systemImage: "scribble", description: Text("Or tap + for a new sketch."))
+        Group {
+            if let id = app.selectedCanvasId, let doc = app.canvases.first(where: { $0.id == id }) {
+                CanvasScreen(doc: doc, store: app.canvasStore, actions: actions).id(doc.id)
+            } else {
+                // Only while the app is loading its canvases.
+                ArrakisMark().frame(width: 64).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.paper.ignoresSafeArea())
             }
         }
-        .onAppear { if selection == nil, let id = app.selectedCanvasId { selection = .canvas(id) } }
-        .onChange(of: app.selectedCanvasId) { _, id in if let id { selection = .canvas(id) } }
+        .font(Theme.font(16))
+        .foregroundStyle(Theme.ink)
+        .tint(Theme.accent)
+        .preferredColorScheme(.light)
+        .sheet(item: $sheet) { s in
+            NavigationStack {
+                Group {
+                    switch s {
+                    case .inbox: InboxView { _ in sheet = nil }
+                    case .history: HistoryView()
+                    case .settings: SettingsView()
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { sheet = nil } } }
+            }
+            .tint(Theme.accent)
+        }
+        .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self) { app.importImage(data) }
-                else { app.alert = "That photo could not be loaded." }
+                do {
+                    if let data = try await item.loadTransferable(type: Data.self) { app.importImage(data) }
+                    else { app.alert = "That photo could not be loaded." }
+                } catch {
+                    app.alert = "That photo could not be loaded: \(error.localizedDescription)"
+                }
                 photoItem = nil
             }
         }
@@ -90,7 +67,9 @@ struct RootView: View {
         } message: { Text(app.alert ?? "") }
     }
 
-    private func select(_ doc: CanvasDocument) { selection = .canvas(doc.id) }
+    private var actions: RootActions {
+        RootActions(show: { sheet = $0 }, importPhoto: { pickingPhoto = true }, importFile: { importingFile = true })
+    }
 }
 
 // MARK: Inbox

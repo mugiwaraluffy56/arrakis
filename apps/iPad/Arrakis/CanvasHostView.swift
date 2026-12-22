@@ -3,7 +3,7 @@ import PencilKit
 import SwiftUI
 import UIKit
 
-/// Bridges `PKCanvasView` with a locked base image, vector shapes and frames that zoom with the ink.
+/// Bridges `PKCanvasView` with a dot grid, a locked base image, shapes and frames that zoom with the ink.
 struct CanvasHostView: UIViewRepresentable {
     @Binding var doc: CanvasDocument
     let initialDrawing: PKDrawing
@@ -17,33 +17,39 @@ struct CanvasHostView: UIViewRepresentable {
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = LayoutAwareCanvasView()
         canvas.onLayout = { [weak coordinator = context.coordinator] c in coordinator?.didLayout(c) }
-        canvas.overrideUserInterfaceStyle = .light // paper is white; ink renders as on paper
-        // Transparent: the white PaperView underneath must never be covered by PencilKit's own background.
-        // The gray workspace around the paper is drawn by SwiftUI behind this view.
+        canvas.overrideUserInterfaceStyle = .light // ink renders as on paper
+        // Transparent: PencilKit's own background would cover the grid and paper views beneath the ink.
+        // The paper color is drawn by SwiftUI behind this view.
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.drawing = initialDrawing
         canvas.delegate = context.coordinator
-        canvas.minimumZoomScale = 0.1
+        canvas.minimumZoomScale = 0.25
         canvas.maximumZoomScale = 6
         canvas.bouncesZoom = true
+        canvas.showsHorizontalScrollIndicator = false
+        canvas.showsVerticalScrollIndicator = false
+        canvas.contentInsetAdjustmentBehavior = .never
         canvas.contentSize = CGSize(width: doc.size.width, height: doc.size.height)
         canvas.accessibilityLabel = "Drawing canvas"
 
-        let paper = PaperView(frame: CGRect(origin: .zero, size: canvas.contentSize))
+        let paper = PaperView(frame: .zero)
         paper.image = baseImage
         paper.doc = doc
         canvas.insertSubview(paper, at: 0)
         context.coordinator.paper = paper
+        let grid = DotGridView(frame: .zero)
+        canvas.insertSubview(grid, at: 0)
+        context.coordinator.grid = grid
 
-        let picker = PKToolPicker()
-        picker.addObserver(canvas)
-        picker.setVisible(true, forFirstResponder: canvas)
-        context.coordinator.toolPicker = picker
+        let pencil = UIPencilInteraction(delegate: context.coordinator)
+        canvas.addInteraction(pencil)
+
         controller.canvas = canvas
-        controller.toolPicker = picker
         controller.docSize = CGSize(width: doc.size.width, height: doc.size.height)
-        DispatchQueue.main.async { canvas.becomeFirstResponder() }
+        controller.fingerDrawing = fingerDrawing
+        controller.applyTool()
+        controller.refreshUndo()
         // Viewport restore/fit happens in didLayout, once the view has its real size.
         return canvas
     }
@@ -51,8 +57,10 @@ struct CanvasHostView: UIViewRepresentable {
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         context.coordinator.parent = self
         canvas.drawingPolicy = fingerDrawing ? .anyInput : .pencilOnly
-        // With finger drawing one finger draws; pan/zoom with two.
-        canvas.panGestureRecognizer.minimumNumberOfTouches = fingerDrawing ? 2 : 1
+        if controller.fingerDrawing != fingerDrawing {
+            controller.fingerDrawing = fingerDrawing
+            controller.applyTool()
+        }
         // contentSize is in zoomed points; touching it on every update would fight pinch-zoom.
         let size = CGSize(width: doc.size.width, height: doc.size.height)
         controller.docSize = size
@@ -62,15 +70,15 @@ struct CanvasHostView: UIViewRepresentable {
         }
         context.coordinator.paper?.doc = doc
         context.coordinator.paper?.image = baseImage
-        context.coordinator.layoutPaper(canvas)
+        context.coordinator.layoutLayers(canvas)
     }
 
     @MainActor
-    final class Coordinator: NSObject, PKCanvasViewDelegate {
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate {
         var parent: CanvasHostView
         var docSize: CGSize?
         weak var paper: PaperView?
-        var toolPicker: PKToolPicker?
+        weak var grid: DotGridView?
         private var restored = false
         private var userZoomed = false
         private var lastBounds: CGSize = .zero
@@ -79,12 +87,16 @@ struct CanvasHostView: UIViewRepresentable {
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
             parent.onDrawingChanged(canvasView.drawing)
+            parent.controller.refreshUndo()
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             CanvasController.center(scrollView)
-            layoutPaper(scrollView)
+            parent.controller.zoomScale = scrollView.zoomScale
+            layoutLayers(scrollView)
         }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) { grid?.follow(scrollView) }
 
         func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { userZoomed = true }
 
@@ -97,10 +109,10 @@ struct CanvasHostView: UIViewRepresentable {
             if !restored {
                 restoreViewport(canvas)
             } else if !userZoomed {
-                parent.controller.zoomToFit()
+                parent.controller.zoomToFit(animated: false)
             }
             CanvasController.center(canvas)
-            layoutPaper(canvas)
+            layoutLayers(canvas)
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
@@ -108,21 +120,38 @@ struct CanvasHostView: UIViewRepresentable {
         }
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { saveViewport(scrollView) }
+        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { saveViewport(scrollView) }
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate { saveViewport(scrollView) }
         }
 
-        func layoutPaper(_ scrollView: UIScrollView) {
+        /// Apple Pencil double-tap / squeeze-free tap: honors the user's system preference.
+        func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+            switch UIPencilInteraction.preferredTapAction {
+            case .switchEraser: parent.controller.toggleEraser()
+            case .switchPrevious: parent.controller.switchToPrevious()
+            default: break
+            }
+        }
+
+        func layoutLayers(_ scrollView: UIScrollView) {
+            grid?.follow(scrollView)
             guard let paper else { return }
+            guard let box = Renderer.layerRect(parent.doc)?.insetBy(dx: -2, dy: -2).integral else {
+                paper.isHidden = true
+                return
+            }
+            paper.isHidden = false
             let z = scrollView.zoomScale
-            let w = parent.doc.size.width, h = parent.doc.size.height
-            paper.bounds = CGRect(x: 0, y: 0, width: w, height: h)
-            paper.layer.position = .zero // anchorPoint is .zero, so this pins the top-left
+            if paper.box != box { paper.box = box }
+            paper.transform = .identity
+            paper.bounds = CGRect(origin: .zero, size: box.size)
+            paper.layer.position = CGPoint(x: box.minX * z, y: box.minY * z) // anchorPoint is .zero
             paper.transform = CGAffineTransform(scaleX: z, y: z)
-            // shortcut: one backing store capped at 16 MP (~64 MiB) instead of CATiledLayer; very deep zoom on
-            // huge canvases looks soft. Switch to tiling if that shows up in daily use.
+            // shortcut: one backing store capped at 16 MP (~64 MiB) instead of CATiledLayer; very deep zoom on a
+            // huge screenshot looks soft. Switch to tiling if that shows up in daily use.
             let wanted = scrollView.traitCollection.displayScale * z
-            let cap = (16_000_000 / max(w * h, 1)).squareRoot()
+            let cap = (16_000_000 / max(box.width * box.height, 1)).squareRoot()
             let scale = max(0.5, min(wanted, cap))
             if abs(paper.contentScaleFactor - scale) > 0.01 {
                 paper.contentScaleFactor = scale
@@ -133,18 +162,20 @@ struct CanvasHostView: UIViewRepresentable {
         func restoreViewport(_ canvas: PKCanvasView) {
             guard !restored else { return }
             restored = true
-            // A saved viewport is reused only if it shows the canvas at a usable size (guards against a fit
+            // A saved viewport is reused only if it shows the content at a usable size (guards against a fit
             // computed during a transition, which once left a 135 pt canvas in the corner).
-            let fit = CanvasController.fitZoom(canvas, docSize: CGSize(width: parent.doc.size.width, height: parent.doc.size.height))
-            if let z = parent.doc.zoom, let o = parent.doc.offset, o.count == 2, let fit, z >= fit * 0.5 {
+            let fit = parent.controller.fitTarget()?.zoom
+            if let z = parent.doc.zoom, let o = parent.doc.offset, o.count == 2, let fit, z >= fit * 0.5,
+               z >= canvas.minimumZoomScale, z <= canvas.maximumZoomScale {
                 canvas.zoomScale = z
                 CanvasController.center(canvas)
                 canvas.contentOffset = CGPoint(x: o[0], y: o[1])
+                parent.controller.zoomScale = z
                 userZoomed = true
             } else {
-                parent.controller.zoomToFit()
+                parent.controller.zoomToFit(animated: false)
             }
-            layoutPaper(canvas)
+            layoutLayers(canvas)
         }
 
         private func saveViewport(_ scrollView: UIScrollView) {
@@ -163,15 +194,64 @@ final class LayoutAwareCanvasView: PKCanvasView {
     }
 }
 
-/// Paper, base image, frames and shapes, drawn beneath the PencilKit ink at canvas-point scale.
-final class PaperView: UIView {
-    var image: UIImage? { didSet { if oldValue !== image { setNeedsDisplay() } } }
-    var doc: CanvasDocument? { didSet { setNeedsDisplay() } }
+/// Dots that pan and zoom with the canvas. The view only ever covers the visible area (plus one cell),
+/// snapped to the grid, so its pattern stays put as you scroll and never needs a huge backing store.
+final class DotGridView: UIView {
+    private var step: CGFloat = 0
+    private var displayScale: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        backgroundColor = .white
+        isOpaque = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func follow(_ s: UIScrollView) {
+        let scale = s.traitCollection.displayScale
+        var spacing = Theme.dotSpacing * s.zoomScale
+        // Keep dots readable: double the spacing when zoomed out, halve it when zoomed far in.
+        while spacing < 14 { spacing *= 2 }
+        while spacing > 44 { spacing /= 2 }
+        // Whole device pixels per cell, so the pattern doesn't drift across the screen.
+        let step = max(1, (spacing * scale).rounded()) / scale
+        if step != self.step || scale != displayScale {
+            self.step = step
+            displayScale = scale
+            backgroundColor = UIColor(patternImage: Self.tile(step: step, scale: scale))
+        }
+        let visible = s.bounds
+        let origin = CGPoint(x: (visible.minX / step).rounded(.down) * step, y: (visible.minY / step).rounded(.down) * step)
+        let size = CGSize(width: ((visible.width / step).rounded(.up) + 1) * step,
+                          height: ((visible.height / step).rounded(.up) + 1) * step)
+        let frame = CGRect(origin: origin, size: size)
+        if self.frame != frame { self.frame = frame }
+    }
+
+    private static func tile(step: CGFloat, scale: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: CGSize(width: step, height: step), format: format).image { _ in
+            Theme.dotUI.setFill()
+            UIBezierPath(ovalIn: CGRect(x: step / 2 - 1.05, y: step / 2 - 1.05, width: 2.1, height: 2.1)).fill()
+        }
+    }
+}
+
+/// Base image, frames and shapes, drawn beneath the PencilKit ink. Covers only the area they occupy (`box`,
+/// in canvas points) so a screenshot stays sharp however big the canvas grows.
+final class PaperView: UIView {
+    var image: UIImage? { didSet { if oldValue !== image { setNeedsDisplay() } } }
+    var doc: CanvasDocument? { didSet { if oldValue != doc { setNeedsDisplay() } } }
+    var box: CGRect = .zero { didSet { setNeedsDisplay() } }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isOpaque = false
+        backgroundColor = .clear
         contentMode = .redraw
         layer.anchorPoint = .zero
     }
@@ -180,43 +260,171 @@ final class PaperView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let c = UIGraphicsGetCurrentContext(), let doc else { return }
-        UIColor.white.setFill()
-        c.fill(bounds)
+        c.translateBy(x: -box.minX, y: -box.minY)
         if let b = doc.base, let image {
-            image.draw(in: Renderer.cg(b.transform.apply(Rect(x: 0, y: 0, width: Double(b.pixelWidth), height: Double(b.pixelHeight)))))
+            let r = Renderer.cg(b.transform.apply(Rect(x: 0, y: 0, width: Double(b.pixelWidth), height: Double(b.pixelHeight))))
+            UIColor.white.setFill()
+            c.fill(r)
+            image.draw(in: r)
         }
         Renderer.drawFrames(doc, in: c, storyboard: doc.isStoryboard)
         Renderer.drawShapes(doc.shapes, in: c)
     }
 }
 
-/// Imperative handle the SwiftUI screen uses for undo/redo, zoom and shape edits (shared undo stack with ink).
-@MainActor
-final class CanvasController {
-    weak var canvas: PKCanvasView?
-    var toolPicker: PKToolPicker?
-    /// Canvas size in points. Fit uses this, never `contentSize / zoomScale`, which drifts and
-    /// once shrank a canvas to the 0.1 minimum zoom.
-    var docSize: CGSize = .zero
-    var mutate: ((inout CanvasDocument) -> Void) -> Void = { _ in }
+enum DrawTool: String, CaseIterable, Identifiable {
+    case pencil, marker, eraser, lasso, pan
+    var id: String { rawValue }
 
-    func undo() { canvas?.undoManager?.undo() }
-    func redo() { canvas?.undoManager?.redo() }
-    var canUndo: Bool { canvas?.undoManager?.canUndo ?? false }
-
-    func zoomToFit() {
-        guard let canvas else { return }
-        guard let z = Self.fitZoom(canvas, docSize: docSize) else { return }
-        canvas.setZoomScale(max(canvas.minimumZoomScale, min(z, canvas.maximumZoomScale)), animated: false)
-        Self.center(canvas)
-        canvas.contentOffset = CGPoint(x: -canvas.contentInset.left, y: -canvas.contentInset.top)
+    var title: String {
+        switch self {
+        case .pencil: "Pencil"
+        case .marker: "Marker"
+        case .eraser: "Eraser"
+        case .lasso: "Lasso"
+        case .pan: "Pan"
+        }
     }
 
-    /// Zoom that fits the whole canvas in the visible area, or nil before the view has a size.
-    static func fitZoom(_ canvas: UIScrollView, docSize: CGSize) -> CGFloat? {
+    var symbol: String {
+        switch self {
+        case .pencil: "pencil.tip"
+        case .marker: "highlighter"
+        case .eraser: "eraser"
+        case .lasso: "lasso"
+        case .pan: "hand.raised"
+        }
+    }
+}
+
+struct InkColor: Identifiable, Hashable {
+    let name: String
+    let hex: UInt32
+    var id: UInt32 { hex }
+    var ui: UIColor {
+        UIColor(red: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+    }
+
+    static let palette = [InkColor(name: "Ink", hex: 0x22221f), InkColor(name: "Orange", hex: 0xfa6027),
+                          InkColor(name: "Blue", hex: 0x2563db), InkColor(name: "Green", hex: 0x169567),
+                          InkColor(name: "Purple", hex: 0x8847c4), InkColor(name: "Red", hex: 0xdd3152)]
+}
+
+enum InkWidth: CGFloat, CaseIterable, Identifiable {
+    case thin = 2, medium = 4, thick = 8
+    var id: CGFloat { rawValue }
+    var title: String {
+        switch self {
+        case .thin: "Thin"
+        case .medium: "Medium"
+        case .thick: "Thick"
+        }
+    }
+}
+
+/// Imperative handle the SwiftUI screen uses for tools, undo/redo, zoom and frame edits (shared undo stack with ink).
+@MainActor
+@Observable
+final class CanvasController {
+    @ObservationIgnored weak var canvas: PKCanvasView?
+    /// Canvas size in points. Never derived from `contentSize / zoomScale`, which drifts.
+    @ObservationIgnored var docSize: CGSize = .zero
+    @ObservationIgnored var mutate: ((inout CanvasDocument) -> Void) -> Void = { _ in }
+    /// Area to fit (canvas points), or nil when the canvas is empty.
+    @ObservationIgnored var contentRect: () -> CGRect? = { nil }
+    @ObservationIgnored var fingerDrawing = false
+
+    private(set) var canUndo = false
+    private(set) var canRedo = false
+    var zoomScale: CGFloat = 1
+    private(set) var tool: DrawTool = .pencil
+    private var previousTool: DrawTool = .pencil
+    /// Picking a color or width switches back to the last ink tool, as on paper.
+    var color = InkColor.palette[0] { didSet { resumeInk() } }
+    var width = InkWidth.medium { didSet { resumeInk() } }
+    private var previousInk: DrawTool = .pencil
+
+    private func resumeInk() {
+        if tool == .pencil || tool == .marker { applyTool() } else { select(previousInk) }
+    }
+
+    func select(_ t: DrawTool) {
+        guard t != tool else { return }
+        previousTool = tool
+        tool = t
+        if t == .pencil || t == .marker { previousInk = t }
+        applyTool()
+    }
+
+    func toggleEraser() { select(tool == .eraser ? previousTool : .eraser) }
+    func switchToPrevious() { select(previousTool) }
+
+    func applyTool() {
+        guard let canvas else { return }
+        switch tool {
+        case .pencil:
+            let range = PKInkingTool.InkType.pen.validWidthRange
+            canvas.tool = PKInkingTool(.pen, color: color.ui, width: min(max(width.rawValue, range.lowerBound), range.upperBound))
+        case .marker:
+            let range = PKInkingTool.InkType.marker.validWidthRange
+            canvas.tool = PKInkingTool(.marker, color: color.ui, width: min(max(width.rawValue * 4, range.lowerBound), range.upperBound))
+        case .eraser: canvas.tool = PKEraserTool(.vector)
+        case .lasso: canvas.tool = PKLassoTool()
+        case .pan: break
+        }
+        canvas.drawingGestureRecognizer.isEnabled = tool != .pan
+        // Pan tool: one finger (or Pencil) pans. Finger drawing: one finger draws, two pan.
+        canvas.panGestureRecognizer.minimumNumberOfTouches = tool == .pan || !fingerDrawing ? 1 : 2
+    }
+
+    func undo() { canvas?.undoManager?.undo(); refreshUndo() }
+    func redo() { canvas?.undoManager?.redo(); refreshUndo() }
+
+    func refreshUndo() {
+        canUndo = canvas?.undoManager?.canUndo ?? false
+        canRedo = canvas?.undoManager?.canRedo ?? false
+    }
+
+    /// Zoom and center (canvas points) that show all content, or 100% at the canvas center when empty.
+    func fitTarget() -> (zoom: CGFloat, center: CGPoint)? {
+        guard let canvas else { return nil }
         let bounds = canvas.bounds.inset(by: canvas.safeAreaInsets)
         guard docSize.width > 0, docSize.height > 0, bounds.width > 1, bounds.height > 1 else { return nil }
-        return min(bounds.width / docSize.width, bounds.height / docSize.height) * 0.95
+        guard let r = contentRect(), r.width > 0, r.height > 0 else {
+            return (1, CGPoint(x: docSize.width / 2, y: docSize.height / 2))
+        }
+        // 0.8 leaves room for the floating controls; never blow a small sketch up past 200%.
+        let z = min(bounds.width / r.width, bounds.height / r.height) * 0.8
+        return (max(canvas.minimumZoomScale, min(z, 2)), CGPoint(x: r.midX, y: r.midY))
+    }
+
+    func zoomToFit(animated: Bool = true) {
+        guard let canvas, let t = fitTarget() else { return }
+        canvas.setZoomScale(t.zoom, animated: false)
+        Self.center(canvas)
+        scroll(canvas, toCenter: t.center, animated: animated)
+        zoomScale = canvas.zoomScale
+    }
+
+    /// Steps zoom by `factor`, keeping the middle of the screen in place.
+    func zoom(by factor: CGFloat) {
+        guard let canvas else { return }
+        let z = canvas.zoomScale
+        let mid = CGPoint(x: (canvas.contentOffset.x + canvas.bounds.width / 2) / z,
+                          y: (canvas.contentOffset.y + canvas.bounds.height / 2) / z)
+        let target = max(canvas.minimumZoomScale, min(z * factor, canvas.maximumZoomScale))
+        canvas.setZoomScale(target, animated: false)
+        Self.center(canvas)
+        scroll(canvas, toCenter: mid, animated: false)
+        zoomScale = canvas.zoomScale
+    }
+
+    private func scroll(_ canvas: UIScrollView, toCenter p: CGPoint, animated: Bool) {
+        let z = canvas.zoomScale, b = canvas.bounds.size, inset = canvas.adjustedContentInset
+        let minX = -inset.left, maxX = max(minX, canvas.contentSize.width - b.width + inset.right)
+        let minY = -inset.top, maxY = max(minY, canvas.contentSize.height - b.height + inset.bottom)
+        let o = CGPoint(x: min(max(p.x * z - b.width / 2, minX), maxX), y: min(max(p.y * z - b.height / 2, minY), maxY))
+        canvas.setContentOffset(o, animated: animated)
     }
 
     /// Centers content smaller than the viewport with insets; offsets alone are reset by UIScrollView.
@@ -228,14 +436,6 @@ final class CanvasController {
         if s.contentInset != inset { s.contentInset = inset }
     }
 
-    func addShape(_ s: ArrakisCore.Shape) {
-        mutate { $0.shapes.append(s) }
-        canvas?.undoManager?.registerUndo(withTarget: self) { c in
-            MainActor.assumeIsolated { c.removeShape(s.id) }
-        }
-        canvas?.undoManager?.setActionName("Add \(s.kind.rawValue)")
-    }
-
     func removeShape(_ id: String) {
         var removed: ArrakisCore.Shape?
         mutate { d in
@@ -244,11 +444,19 @@ final class CanvasController {
         if let removed {
             canvas?.undoManager?.registerUndo(withTarget: self) { c in MainActor.assumeIsolated { c.addShape(removed) } }
         }
+        refreshUndo()
+    }
+
+    func addShape(_ s: ArrakisCore.Shape) {
+        mutate { $0.shapes.append(s) }
+        canvas?.undoManager?.registerUndo(withTarget: self) { c in MainActor.assumeIsolated { c.removeShape(s.id) } }
+        refreshUndo()
     }
 
     func addFrame(_ f: FrameInfo) {
         mutate { $0.frames.append(f) }
         canvas?.undoManager?.registerUndo(withTarget: self) { c in MainActor.assumeIsolated { c.removeFrame(f.id) } }
+        refreshUndo()
     }
 
     func removeFrame(_ id: String) {
@@ -259,5 +467,6 @@ final class CanvasController {
         if let removed {
             canvas?.undoManager?.registerUndo(withTarget: self) { c in MainActor.assumeIsolated { c.addFrame(removed) } }
         }
+        refreshUndo()
     }
 }

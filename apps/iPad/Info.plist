@@ -30,6 +30,11 @@
 	<string>Arrakis uses the camera only to scan the pairing code shown on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Arrakis connects to your paired Mac on the local network to send sketches and receive screenshots.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>DMSans_400Regular.ttf</string>
+		<string>DMSans_700Bold.ttf</string>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>
@@ -45,5 +50,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
 </dict>
 </plist>

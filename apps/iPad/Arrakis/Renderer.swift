@@ -6,20 +6,28 @@ import UIKit
 enum Renderer {
     static let accent = UIColor.systemRed
 
-    /// Area that holds content, padded, clamped to the canvas. Base image area is always included.
-    static func contentRect(_ doc: CanvasDocument, drawing: PKDrawing) -> Rect {
-        var rects: [CGRect] = []
-        if !drawing.strokes.isEmpty { rects.append(drawing.bounds) }
-        rects += doc.shapes.map { cg($0.bounds).insetBy(dx: -20, dy: -20) }
+    /// Bounds of the non-ink layers (base image, frames, shapes and their labels), or nil when there are none.
+    static func layerRect(_ doc: CanvasDocument) -> CGRect? {
+        var rects: [CGRect] = doc.shapes.map { cg($0.bounds).insetBy(dx: -20, dy: -20) }
         rects += doc.frames.map { cg($0.rect) }
         rects += labelRects(doc).map { $0.insetBy(dx: -8, dy: -8) }
         if let b = doc.base { rects.append(cg(b.transform.apply(Rect(x: 0, y: 0, width: Double(b.pixelWidth), height: Double(b.pixelHeight))))) }
+        guard let first = rects.first else { return nil }
+        return rects.dropFirst().reduce(first) { $0.union($1) }
+    }
+
+    /// Area that holds content, padded, clamped to the canvas. Base image area is always included.
+    /// An empty canvas exports a 1024×768 area at its center.
+    static func contentRect(_ doc: CanvasDocument, drawing: PKDrawing) -> Rect {
+        var u = layerRect(doc)
+        if !drawing.strokes.isEmpty { u = u.map { $0.union(drawing.bounds) } ?? drawing.bounds }
         let canvas = CGRect(x: 0, y: 0, width: doc.size.width, height: doc.size.height)
-        guard var u = rects.first else { return rect(canvas) }
-        for r in rects.dropFirst() { u = u.union(r) }
+        let empty = CGRect(x: canvas.midX - min(512, canvas.width / 2), y: canvas.midY - min(384, canvas.height / 2),
+                           width: min(1024, canvas.width), height: min(768, canvas.height))
+        guard var u else { return rect(empty) }
         if doc.base == nil { u = u.insetBy(dx: -32, dy: -32) }
         let clipped = u.intersection(canvas)
-        return clipped.isNull || clipped.width < 1 || clipped.height < 1 ? rect(canvas) : rect(clipped)
+        return clipped.isNull || clipped.width < 1 || clipped.height < 1 ? rect(empty) : rect(clipped)
     }
 
     /// Pixels per point: base image native resolution when present (keeps screenshot text legible),

@@ -32,7 +32,23 @@ struct CanvasDocument: Codable, Identifiable, Hashable {
     var zoom: Double?
     var offset: [Double]?
 
-    static let blankSize = CanvasSize(width: 2048, height: 1536)
+    /// New canvases are large and open at their center, so there is room in every direction.
+    static let blankSize = CanvasSize(width: 8192, height: 8192)
+    static let growMargin = 1500.0
+    static let growBy = 4000.0
+
+    /// The canvas grows right/down when content comes within `growMargin` of an edge; nil if no growth is needed.
+    /// shortcut: grows right and down only (left/top would mean shifting every coordinate); new canvases start
+    /// centered with 4000 pt of room on each side. Add a coordinate shift if people run out of room up or left.
+    func grownSize(inkBounds: CGRect?) -> CanvasSize? {
+        var far = Renderer.layerRect(self)
+        if let ink = inkBounds, !ink.isNull, !ink.isEmpty { far = far.map { $0.union(ink) } ?? ink }
+        guard let far else { return nil }
+        var w = size.width, h = size.height
+        if far.maxX > w - Self.growMargin { w = far.maxX + Self.growBy }
+        if far.maxY > h - Self.growMargin { h = far.maxY + Self.growBy }
+        return w == size.width && h == size.height ? nil : CanvasSize(width: w, height: h)
+    }
 
     static func blank(title: String) -> CanvasDocument {
         CanvasDocument(id: UUID().uuidString, title: title, createdAt: Date(), updatedAt: Date(), size: blankSize,

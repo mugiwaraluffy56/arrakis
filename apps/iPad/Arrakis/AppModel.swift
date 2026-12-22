@@ -101,8 +101,10 @@ final class AppModel {
         var doc = CanvasDocument.blank(title: storyboard ? "Storyboard \(canvases.count + 1)" : "Sketch \(canvases.count + 1)")
         if storyboard {
             doc.intent = "storyboard"
+            // Three 600×800 steps, 60 pt apart, centered on the canvas (where it opens).
+            let x0 = doc.size.width / 2 - (3 * 600 + 2 * 60) / 2, y0 = doc.size.height / 2 - 400
             doc.frames = (0..<3).map { i in
-                FrameInfo(title: "State \(i + 1)", rect: Rect(x: 60 + Double(i) * 660, y: 120, width: 600, height: 800),
+                FrameInfo(title: "State \(i + 1)", rect: Rect(x: x0 + Double(i) * 660, y: y0, width: 600, height: 800),
                           order: i, durationMs: i == 0 ? 0 : 250, easing: i == 0 ? nil : "easeInOut")
             }
         }
@@ -124,7 +126,8 @@ final class AppModel {
     func delete(_ doc: CanvasDocument) {
         do { try canvasStore.delete(doc.id) } catch { alert = error.localizedDescription }
         canvases.removeAll { $0.id == doc.id }
-        if selectedCanvasId == doc.id { selectedCanvasId = canvases.first?.id }
+        if canvases.isEmpty { newCanvas() } // the app always shows a canvas
+        else if selectedCanvasId == doc.id { selectedCanvasId = canvases.first?.id }
     }
 
     /// Opens an inbox image as a new review canvas (or returns the one already made for it).
@@ -170,12 +173,14 @@ final class AppModel {
         // 1 canvas point = 1 CSS pixel when DPR is known, else fit large images to ~1600 pt wide.
         let scale: Double = if let dpr = capture?.dpr, dpr > 0 { 1 / dpr }
             else { info.pixelWidth > 1600 ? 1600 / Double(info.pixelWidth) : 1 }
-        let margin = 40.0
         let w = Double(info.pixelWidth) * scale, h = Double(info.pixelHeight) * scale
         var doc = CanvasDocument.blank(title: String(title.prefix(60)))
-        doc.size = CanvasSize(width: w + margin * 2, height: h + margin * 2)
+        // Image centered on a canvas with room around it for notes in every direction.
+        let room = CanvasDocument.growBy
+        doc.size = CanvasSize(width: max(doc.size.width, w + room * 2), height: max(doc.size.height, h + room * 2))
+        let tx = ((doc.size.width - w) / 2).rounded(), ty = ((doc.size.height - h) / 2).rounded()
         doc.base = BaseImageInfo(sha256: sha256Hex(imageData), pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight,
-                                 transform: .scale(scale, tx: margin, ty: margin), capture: capture, elements: elements,
+                                 transform: .scale(scale, tx: tx, ty: ty), capture: capture, elements: elements,
                                  sourceImageId: sourceImageId)
         try canvasStore.save(doc)
         doc.baseFileName = try canvasStore.saveBaseImage(imageData, ext: info.fileExtension, id: doc.id)

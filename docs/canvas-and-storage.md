@@ -67,7 +67,8 @@ Created on the iPad when the user taps Done and confirms the preview; immutable 
 
 - `exportRect` and `exportScale` define the composite: canvas point `p` maps to composite pixel `(p - exportRect.origin) * exportScale`. Blank sketches export their content bounds plus 32 pt; review canvases always include the whole base image; a selected frame exports just that frame.
 - `exportScale` is 2, or the base image's native resolution (up to 4) so screenshot text stays legible, reduced to stay under 16 MP.
-- Review canvases map 1 canvas point to 1 CSS pixel when the capture has a DPR (transform scale `1/dpr`, 40 pt margin).
+- Review canvases map 1 canvas point to 1 CSS pixel when the capture has a DPR (transform scale `1/dpr`); the base image is centered with at least 4000 pt of room on each side.
+- New canvases are 8192×8192 pt and open at their center. A canvas grows right/down by 4000 pt when content comes within 1500 pt of that edge (checked on every stroke and on open); it never grows left/up. The dot grid is display only and never exported. An empty canvas exports a 1024×768 pt area at its center.
 - `inkRegions` are stroke clusters used for DOM anchoring; shapes inside a frame get that frame's ID as `group`.
 - `drawing.data` (PencilKit) stays on the iPad only.
 
