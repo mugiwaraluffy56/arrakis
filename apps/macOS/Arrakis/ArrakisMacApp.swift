@@ -18,7 +18,6 @@ struct ArrakisMacApp: App {
         // Opens at launch and whenever Arrakis is opened again from Finder/Spotlight while running.
         Window("Arrakis", id: "main") {
             MenuContent(controller: controller)
-                .frame(width: 360)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .windowResizability(.contentSize)
@@ -37,143 +36,221 @@ struct ArrakisMacApp: App {
 struct MenuContent: View {
     @Bindable var controller: HostController
     @State private var capture = WindowCapture()
-    @State private var showSetup = false
     @State private var confirmUnpair = false
+    @State private var showSetup = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             header
             if let err = controller.startError {
-                Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)
+                Callout(text: err, symbol: "exclamationmark.triangle.fill", tint: .red)
             }
-            Divider()
-            pairing
-            Divider()
-            activity
-            Divider()
-            actions
-            if showSetup { setup }
+            canvasCard
+            sendButtons
+            PanelSection("iPad") { pairing }
+            PanelSection("Agents") { agents }
             if let notice = controller.notice {
-                Text(notice).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(notice).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
             Divider()
             footer
         }
-        .padding(14)
-        .frame(width: 340)
+        .padding(16)
+        .frame(width: 360)
+        .animation(.easeOut(duration: 0.15), value: controller.notice)
+        .animation(.easeOut(duration: 0.15), value: controller.pairingQR != nil)
+        .onAppear { controller.refreshActivity() }
     }
+
+    // MARK: Header
 
     private var header: some View {
-        HStack {
-            Text("Arrakis").font(.headline)
+        HStack(spacing: 10) {
+            Image("ArrakisMark").resizable().aspectRatio(contentMode: .fit).frame(width: 26, height: 25)
+                .accessibilityHidden(true)
+            Text("Arrakis").font(.title3.weight(.semibold))
             Spacer()
-            if let device = controller.state.connectedDevice {
-                Label(device, systemImage: "circle.fill").labelStyle(StatusLabel(color: .green))
-            } else if controller.state.listening {
-                Label("Waiting for iPad", systemImage: "circle").labelStyle(StatusLabel(color: .secondary))
-            } else {
-                Label("Stopped", systemImage: "circle").labelStyle(StatusLabel(color: .red))
-            }
+            statusPill
         }
     }
 
-    @ViewBuilder private var pairing: some View {
-        if let qr = controller.pairingQR {
-            VStack(alignment: .center, spacing: 8) {
-                Image(nsImage: qr).interpolation(.none).resizable().frame(width: 220, height: 220)
-                    .accessibilityLabel("Pairing QR code")
-                Text("Scan in Arrakis on the iPad: Settings → Scan pairing code. Hides in 2 minutes.")
-                    .font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary)
-                HStack {
-                    Button("Copy code") { controller.copyPairingCode() }
-                    Button("Hide") { controller.hidePairing() }
-                }
-            }
-            .frame(maxWidth: .infinity)
+    private var statusPill: some View {
+        let (color, text): (Color, String) = if let device = controller.state.connectedDevice {
+            (.green, controller.activity.canvasIsLive && isRecent(controller.activity.canvas?.createdAt) ? "\(device) · Live" : device)
+        } else if controller.state.listening {
+            (.secondary, "Waiting for iPad")
         } else {
-            HStack {
-                Button("Pair iPad…") { controller.showPairing() }
-                Spacer()
-                Button("Unpair…", role: .destructive) { confirmUnpair = true }
-                    .confirmationDialog("Unpair the iPad?", isPresented: $confirmUnpair) {
-                        Button("Unpair and rotate key", role: .destructive) { Task { await controller.unpair() } }
-                    } message: {
-                        Text("The iPad is disconnected and must scan a new code. Sketches already on this Mac stay.")
-                    }
-            }
+            (.red, "Stopped")
         }
+        return HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(Capsule().fill(.quaternary.opacity(0.6)))
+        .accessibilityElement(children: .combine)
     }
 
-    private var activity: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let m = controller.state.lastSnapshot {
-                HStack(alignment: .top, spacing: 8) {
-                    if let img = controller.lastSnapshotThumbnail() {
-                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(width: 72, height: 54)
-                            .background(Color.white).clipShape(RoundedRectangle(cornerRadius: 4))
-                            .accessibilityLabel("Latest sketch")
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Latest sketch").font(.caption).foregroundStyle(.secondary)
-                        Text(m.createdAt, style: .relative).font(.callout) + Text(" ago").font(.callout)
-                        if let note = m.note, !note.isEmpty { Text(note).font(.caption).lineLimit(2) }
+    private func isRecent(_ date: Date?) -> Bool { date.map { Date().timeIntervalSince($0) < 120 } ?? false }
+
+    // MARK: Canvas
+
+    @ViewBuilder private var canvasCard: some View {
+        let a = controller.activity
+        VStack(alignment: .leading, spacing: 0) {
+            Button { controller.openCanvas() } label: {
+                ZStack {
+                    Rectangle().fill(Color(nsColor: .textBackgroundColor))
+                    if let img = controller.thumbnail {
+                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).padding(6)
+                    } else {
+                        VStack(spacing: 6) {
+                            Image(systemName: "pencil.and.scribble").font(.title2)
+                            Text("Draw on the iPad; your agent sees it live.").font(.callout)
+                        }
+                        .foregroundStyle(.secondary)
                     }
                 }
-            } else {
-                Text("No sketches yet. Draw on the iPad and tap Done.").font(.callout).foregroundStyle(.secondary)
+                .frame(height: 170)
+                .contentShape(Rectangle())
             }
-            if controller.state.pendingImages > 0 {
-                Text("\(controller.state.pendingImages) image(s) waiting for the iPad").font(.caption)
+            .buttonStyle(.plain)
+            .disabled(a.canvasURL == nil)
+            .help("Open in Preview")
+            .accessibilityLabel(a.canvas == nil ? "No sketch yet" : "Latest canvas. Opens in Preview")
+
+            Divider()
+            VStack(alignment: .leading, spacing: 3) {
+                if let m = a.canvas {
+                    HStack(spacing: 4) {
+                        Text(a.canvasIsLive ? "Live canvas" : "Saved with Done").font(.callout.weight(.medium))
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(m.createdAt, format: .relative(presentation: .named)).font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let note = m.note, !note.isEmpty {
+                        Text(note).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                } else {
+                    Text("No sketches yet").font(.callout.weight(.medium))
+                }
+                Group {
+                    if let read = a.lastReadAt {
+                        Text("Agent last looked ") + Text(read, format: .relative(presentation: .named))
+                    } else {
+                        Text("No agent has looked yet")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                if controller.state.pendingImages > 0 {
+                    Label("\(controller.state.pendingImages) image\(controller.state.pendingImages == 1 ? "" : "s") waiting for the iPad",
+                          systemImage: "clock").font(.caption).foregroundStyle(.secondary)
+                }
+                if let err = controller.state.lastError {
+                    Text(err).font(.caption).foregroundStyle(.orange).lineLimit(3)
+                }
             }
-            if let err = controller.state.lastError {
-                Text(err).font(.caption).foregroundStyle(.orange).lineLimit(3)
-            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
         }
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.35)))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
     }
 
-    private var actions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button("Send image to iPad…") {
+    private var sendButtons: some View {
+        HStack(spacing: 8) {
+            Button {
                 guard let data = FilePick.chooseImage() else { return }
                 Task { await controller.send(imageData: data, message: nil, source: "mac-file") }
+            } label: {
+                Label("Send Image…", systemImage: "photo").frame(maxWidth: .infinity)
             }
-            Button("Capture window to iPad…") {
+            Button {
                 Task {
                     do {
                         if let data = try await capture.pickAndCapture() {
                             await controller.send(imageData: data, message: nil, source: "mac-window")
                         }
                     } catch {
-                        controller.notice = "Capture failed: \(error.localizedDescription). Use Send image instead."
+                        controller.notice = "Capture failed: \(error.localizedDescription). Use Send Image instead."
                     }
                 }
+            } label: {
+                Label("Capture Window…", systemImage: "macwindow").frame(maxWidth: .infinity)
             }
-            Button(showSetup ? "Hide agent setup" : "Agent setup…") { showSetup.toggle() }
         }
-        .buttonStyle(.link)
+        .controlSize(.large)
+        .help("Opens on the iPad as a new canvas to draw on")
     }
 
-    private var setup: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !controller.mcpInstalled {
-                Text("MCP server not installed. Run scripts/install.sh from the Arrakis repo.")
-                    .font(.caption).foregroundStyle(.orange)
+    // MARK: iPad
+
+    @ViewBuilder private var pairing: some View {
+        if let qr = controller.pairingQR {
+            VStack(spacing: 10) {
+                Image(nsImage: qr).interpolation(.none).resizable().frame(width: 200, height: 200)
+                    .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(.white))
+                    .accessibilityLabel("Pairing QR code")
+                Text("On the iPad: Arrakis → Settings → Scan pairing code. Hides in 2 minutes.")
+                    .font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                HStack {
+                    Button("Copy Code") { controller.copyPairingCode() }
+                    Button("Done") { controller.hidePairing() }.keyboardShortcut(.cancelAction)
+                }
             }
-            Text("Claude Code").font(.caption.bold())
-            CopyRow(text: controller.claudeCommand) { controller.copy($0) }
-            Text("Codex (~/.codex/config.toml)").font(.caption.bold())
-            CopyRow(text: controller.codexConfig) { controller.copy($0) }
-            Text("Add --project <name> after the path to scope an agent to one project.")
-                .font(.caption2).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+        } else {
+            HStack {
+                Text(controller.state.connectedDevice.map { "Connected to \($0)" } ?? "Not connected")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button(controller.state.connectedDevice == nil ? "Pair iPad…" : "Pair Again…") { controller.showPairing() }
+                Menu {
+                    Button("Unpair and Rotate Key…", role: .destructive) { confirmUnpair = true }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("More pairing options")
+            }
+            .confirmationDialog("Unpair the iPad?", isPresented: $confirmUnpair) {
+                Button("Unpair and Rotate Key", role: .destructive) { Task { await controller.unpair() } }
+            } message: {
+                Text("The iPad is disconnected and must scan a new code. Sketches already on this Mac stay.")
+            }
         }
     }
+
+    // MARK: Agents
+
+    @ViewBuilder private var agents: some View {
+        if !controller.mcpInstalled {
+            Callout(text: "MCP server not installed. Run scripts/install.sh from the Arrakis repo.",
+                    symbol: "exclamationmark.triangle.fill", tint: .orange)
+        }
+        AgentRow(name: "Claude Code", connected: controller.activity.claudeConnected,
+                 copyTitle: "Copy Command", text: controller.claudeCommand) { controller.copy($0) }
+        AgentRow(name: "Codex", connected: controller.activity.codexConnected,
+                 copyTitle: "Copy Config", text: controller.codexConfig) { controller.copy($0) }
+        DisclosureGroup("Setup details", isExpanded: $showSetup) {
+            VStack(alignment: .leading, spacing: 6) {
+                CopyRow(text: controller.claudeCommand) { controller.copy($0) }
+                CopyRow(text: controller.codexConfig) { controller.copy($0) }
+                Text("Add --project <name> after the path to scope an agent to one project.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+        }
+        .font(.caption)
+    }
+
+    // MARK: Footer
 
     private var footer: some View {
         HStack {
-            Toggle("Launch at login", isOn: Binding(get: { controller.launchAtLogin }, set: { controller.setLaunchAtLogin($0) }))
-                .toggleStyle(.checkbox).font(.caption)
+            Toggle("Open at login", isOn: Binding(get: { controller.launchAtLogin }, set: { controller.setLaunchAtLogin($0) }))
+                .toggleStyle(.checkbox).font(.callout)
             Spacer()
-            Button("Folder") { controller.openStorage() }.buttonStyle(.link).font(.caption)
+            Button { controller.openStorage() } label: { Image(systemName: "folder") }
+                .buttonStyle(.borderless).help("Open the Arrakis folder").accessibilityLabel("Open the Arrakis folder")
             Button("Quit") {
                 Task {
                     await controller.stop()
@@ -182,6 +259,57 @@ struct MenuContent: View {
             }
             .keyboardShortcut("q")
         }
+    }
+}
+
+private struct PanelSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            content
+        }
+    }
+}
+
+private struct AgentRow: View {
+    let name: String
+    let connected: Bool
+    let copyTitle: String
+    let text: String
+    let copy: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: connected ? "checkmark.circle.fill" : "circle.dashed")
+                .foregroundStyle(connected ? Color.green : Color.secondary)
+            Text(name).font(.callout)
+            Spacer()
+            if connected {
+                Text("Connected").font(.callout).foregroundStyle(.secondary)
+            } else {
+                Button(copyTitle) { copy(text) }.controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(name), \(connected ? "connected" : "not set up")")
+    }
+}
+
+private struct Callout: View {
+    let text: String
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
+            .font(.callout)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.1)))
     }
 }
 
@@ -197,16 +325,6 @@ private struct CopyRow: View {
                 .buttonStyle(.borderless).accessibilityLabel("Copy")
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.1)))
-    }
-}
-
-private struct StatusLabel: LabelStyle {
-    let color: Color
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon.font(.system(size: 7)).foregroundStyle(color)
-            configuration.title.font(.caption)
-        }
+        .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.5)))
     }
 }

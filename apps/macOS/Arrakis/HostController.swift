@@ -18,7 +18,29 @@ final class HostController {
     private(set) var pairingQR: NSImage?
     private(set) var pairingExpiresAt: Date?
     private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
-    var notice: String?
+    var notice: String? {
+        didSet {
+            noticeTask?.cancel()
+            guard notice != nil else { return }
+            noticeTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled { self?.notice = nil }
+            }
+        }
+    }
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+
+    /// What the window shows besides host state: newest canvas (live or Done), last agent read, agent setup.
+    struct Activity: Equatable {
+        var canvas: SnapshotManifest?
+        var canvasIsLive = false
+        var canvasURL: URL?
+        var lastReadAt: Date?
+        var claudeConnected = false
+        var codexConnected = false
+    }
+    private(set) var activity = Activity()
+    @ObservationIgnored private var activityTask: Task<Void, Never>?
 
     let storage = ArrakisStorage(root: ArrakisStorage.defaultRoot())
     private let keychain = KeychainStore(service: "dev.arrakis.host")
@@ -48,12 +70,20 @@ final class HostController {
                 for await s in service.states { self?.state = s }
             }
             state = await service.currentState()
+            refreshActivity()
+            activityTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(2))
+                    self?.refreshActivity()
+                }
+            }
         } catch {
             startError = "Arrakis could not start: \(error.localizedDescription)"
         }
     }
 
     func stop() async {
+        activityTask?.cancel()
         await host?.stop()
         observeTask?.cancel()
         host = nil
@@ -161,10 +191,37 @@ final class HostController {
     var claudeCommand: String { "claude mcp add --scope user arrakis -- \"\(mcpPath)\"" }
     var codexConfig: String { "[mcp_servers.arrakis]\ncommand = \"\(mcpPath)\"" }
 
-    func lastSnapshotThumbnail() -> NSImage? {
-        guard let m = state.lastSnapshot,
-              let data = try? SnapshotStore(storage: storage).fileData(m.snapshotId, name: "composite.png") else { return nil }
-        return NSImage(data: data)
+    /// Cheap file reads (two live manifests, the newest snapshot, the read log, two config files) every 2 s.
+    func refreshActivity() {
+        var a = Activity()
+        let live = SnapshotStore.live(storage).list().first
+        let done = SnapshotStore(storage: storage).list().first
+        if let l = live, l.createdAt > (done?.createdAt ?? .distantPast) {
+            a.canvas = l; a.canvasIsLive = true
+            a.canvasURL = storage.live.appendingPathComponent(l.snapshotId.lowercased()).appendingPathComponent("composite.png")
+        } else if let d = done {
+            a.canvas = d
+            a.canvasURL = storage.snapshots.appendingPathComponent(d.snapshotId.lowercased()).appendingPathComponent("composite.png")
+        }
+        a.lastReadAt = ReadLog(url: storage.readsLog).firstReads().values.max()
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        func mentions(_ path: String, _ needle: String) -> Bool {
+            (try? String(contentsOf: home.appendingPathComponent(path), encoding: .utf8))?.contains(needle) ?? false
+        }
+        a.claudeConnected = mentions(".claude.json", mcpPath)
+        a.codexConnected = mentions(".codex/config.toml", "[mcp_servers.arrakis]")
+        if a != activity {
+            if a.canvas?.snapshotId != activity.canvas?.snapshotId { thumbnail = a.canvasURL.flatMap { NSImage(contentsOf: $0) } }
+            activity = a
+        }
+    }
+
+    /// Composite of `activity.canvas`, loaded once per canvas update.
+    private(set) var thumbnail: NSImage?
+
+    func openCanvas() {
+        guard let url = activity.canvasURL else { return }
+        if !NSWorkspace.shared.open(url) { notice = "Could not open \(url.lastPathComponent)." }
     }
 
     static func qr(_ text: String) -> NSImage? {

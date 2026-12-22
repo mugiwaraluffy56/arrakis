@@ -21,7 +21,7 @@
 
 ### C. Mac → iPad without an agent
 
-Menu bar **Send image to iPad…** (PNG/JPEG file) or **Capture window to iPad…** (system content picker, one window or display, still image only). The iPad can also import from Photos or Files with **+**.
+Mac app **Send Image…** (PNG/JPEG file) or **Capture Window…** (system content picker, one window or display, still image only). The iPad can also import from Photos or Files with **+**.
 
 ### D. Multiple projects
 
@@ -52,7 +52,7 @@ Rules:
 
 ## Mac menu bar
 
-Connection state, pairing QR, last snapshot received, last image sent, open storage folder, MCP setup instructions (copyable config for Codex and Claude Code), quit. A small window for diagnostics. No IDE features.
+Same panel in the menu bar (ghost template icon, dimmed while no iPad is connected) and in a window: status pill (device, Live), preview of the newest canvas (live or Done; click opens it in Preview) with when an agent last looked, **Send Image…** and **Capture Window…**, iPad pairing (QR, pair again, unpair and rotate key), Agents (Claude Code and Codex shown as connected when their config points at the installed `arrakis-mcp`, otherwise one-click copy of the command/config), open at login, storage folder, quit. No IDE features.
 
 ## Visual style
 
