@@ -36,7 +36,11 @@ xcodegen generate >/dev/null
 # ad-hoc signing (the fallback) changes identity every build and re-prompts.
 SIGN_ARGS=()
 if security find-identity -v -p codesigning 2>/dev/null | grep -q '"Apple Development'; then
-  SIGN_ARGS=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Development")
+  TEAM="$(security find-certificate -c "Apple Development" -p 2>/dev/null \
+    | openssl x509 -noout -subject -nameopt multiline 2>/dev/null | awk -F'= ' '/organizationalUnitName/ { print $2; exit }')"
+  if [ -n "$TEAM" ]; then
+    SIGN_ARGS=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$TEAM")
+  fi
 fi
 xcodebuild -project Arrakis.xcodeproj -scheme ArrakisMac -configuration Release \
   -derivedDataPath .build/xcode "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}" build >/dev/null
@@ -73,4 +77,4 @@ fi
 
 echo "==> Starting Arrakis"
 open "$APP_DEST/Arrakis.app"
-echo "Done. Click the Arrakis menu bar icon → Pair iPad…"
+echo "Done. In the Arrakis window (or menu bar icon) choose Pair iPad…"

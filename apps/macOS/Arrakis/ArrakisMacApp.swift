@@ -14,6 +14,16 @@ struct ArrakisMacApp: App {
     }
 
     var body: some Scene {
+        // Same controls in a normal window: menu bar icons can be hidden behind the notch or by overflow.
+        // Opens at launch and whenever Arrakis is opened again from Finder/Spotlight while running.
+        Window("Arrakis", id: "main") {
+            MenuContent(controller: controller)
+                .frame(width: 360)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.presented)
+
         MenuBarExtra {
             MenuContent(controller: controller)
         } label: {
@@ -72,7 +82,7 @@ struct MenuContent: View {
             VStack(alignment: .center, spacing: 8) {
                 Image(nsImage: qr).interpolation(.none).resizable().frame(width: 220, height: 220)
                     .accessibilityLabel("Pairing QR code")
-                Text("Scan in Arrakis on the iPad: Settings → Pair with Mac. Hides in 2 minutes.")
+                Text("Scan in Arrakis on the iPad: Settings → Scan pairing code. Hides in 2 minutes.")
                     .font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary)
                 HStack {
                     Button("Copy code") { controller.copyPairingCode() }

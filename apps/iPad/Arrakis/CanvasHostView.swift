@@ -58,7 +58,8 @@ struct CanvasHostView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> PKCanvasView {
-        let canvas = PKCanvasView()
+        let canvas = LayoutAwareCanvasView()
+        canvas.onLayout = { [weak coordinator = context.coordinator] c in coordinator?.didLayout(c) }
         canvas.overrideUserInterfaceStyle = .light // paper is white; ink renders as on paper
         canvas.backgroundColor = .systemGray5
         canvas.isOpaque = true
@@ -93,10 +94,8 @@ struct CanvasHostView: UIViewRepresentable {
         context.coordinator.toolPicker = picker
         controller.canvas = canvas
         controller.toolPicker = picker
-        DispatchQueue.main.async {
-            canvas.becomeFirstResponder()
-            context.coordinator.restoreViewport(canvas)
-        }
+        DispatchQueue.main.async { canvas.becomeFirstResponder() }
+        // Viewport restore/fit happens in didLayout, once the view has its real size.
         return canvas
     }
 
@@ -130,6 +129,8 @@ struct CanvasHostView: UIViewRepresentable {
         var toolPicker: PKToolPicker?
         private var dragStart: CGPoint?
         private var restored = false
+        private var userZoomed = false
+        private var lastBounds: CGSize = .zero
 
         init(_ parent: CanvasHostView) { self.parent = parent }
 
@@ -138,7 +139,25 @@ struct CanvasHostView: UIViewRepresentable {
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            CanvasController.center(scrollView)
             layoutPaper(scrollView)
+        }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { userZoomed = true }
+
+        /// Fits or restores the viewport whenever the view's size really changes (first layout, rotation, split view),
+        /// until the user takes over by pinching.
+        func didLayout(_ canvas: PKCanvasView) {
+            let size = canvas.bounds.size
+            guard size.width > 1, size.height > 1, size != lastBounds else { return }
+            lastBounds = size
+            if !restored {
+                restoreViewport(canvas)
+            } else if !userZoomed {
+                parent.controller.zoomToFit()
+            }
+            CanvasController.center(canvas)
+            layoutPaper(canvas)
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
@@ -171,9 +190,14 @@ struct CanvasHostView: UIViewRepresentable {
         func restoreViewport(_ canvas: PKCanvasView) {
             guard !restored else { return }
             restored = true
-            if let z = parent.doc.zoom, let o = parent.doc.offset, o.count == 2 {
+            // A saved viewport is reused only if it shows the canvas at a usable size (guards against a fit
+            // computed during a transition, which once left a 135 pt canvas in the corner).
+            let fit = CanvasController.fitZoom(canvas, docSize: CGSize(width: parent.doc.size.width, height: parent.doc.size.height))
+            if let z = parent.doc.zoom, let o = parent.doc.offset, o.count == 2, let fit, z >= fit * 0.5 {
                 canvas.zoomScale = z
+                CanvasController.center(canvas)
                 canvas.contentOffset = CGPoint(x: o[0], y: o[1])
+                userZoomed = true
             } else {
                 parent.controller.zoomToFit()
             }
@@ -238,6 +262,15 @@ struct CanvasHostView: UIViewRepresentable {
     }
 }
 
+/// Reports layout passes so the viewport can be fit once real bounds are known.
+final class LayoutAwareCanvasView: PKCanvasView {
+    var onLayout: ((PKCanvasView) -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?(self)
+    }
+}
+
 /// Paper, base image, frames and shapes, drawn beneath the PencilKit ink at canvas-point scale.
 final class PaperView: UIView {
     var image: UIImage? { didSet { if oldValue !== image { setNeedsDisplay() } } }
@@ -292,11 +325,26 @@ final class CanvasController {
     func zoomToFit() {
         guard let canvas else { return }
         let size = canvas.contentSize.applying(.init(scaleX: 1 / canvas.zoomScale, y: 1 / canvas.zoomScale))
+        guard let z = Self.fitZoom(canvas, docSize: size) else { return }
+        canvas.setZoomScale(max(canvas.minimumZoomScale, min(z, canvas.maximumZoomScale)), animated: false)
+        Self.center(canvas)
+        canvas.contentOffset = CGPoint(x: -canvas.contentInset.left, y: -canvas.contentInset.top)
+    }
+
+    /// Zoom that fits the whole canvas in the visible area, or nil before the view has a size.
+    static func fitZoom(_ canvas: UIScrollView, docSize: CGSize) -> CGFloat? {
         let bounds = canvas.bounds.inset(by: canvas.safeAreaInsets)
-        guard size.width > 0, size.height > 0, bounds.width > 0 else { return }
-        let z = min(bounds.width / size.width, bounds.height / size.height) * 0.95
-        canvas.setZoomScale(max(canvas.minimumZoomScale, z), animated: false)
-        canvas.contentOffset = CGPoint(x: -max(0, (bounds.width - size.width * z) / 2), y: -max(0, (bounds.height - size.height * z) / 2))
+        guard docSize.width > 0, docSize.height > 0, bounds.width > 1, bounds.height > 1 else { return nil }
+        return min(bounds.width / docSize.width, bounds.height / docSize.height) * 0.95
+    }
+
+    /// Centers content smaller than the viewport with insets; offsets alone are reset by UIScrollView.
+    static func center(_ s: UIScrollView) {
+        let visible = s.bounds.inset(by: s.safeAreaInsets).size
+        let dx = max(0, (visible.width - s.contentSize.width) / 2)
+        let dy = max(0, (visible.height - s.contentSize.height) / 2)
+        let inset = UIEdgeInsets(top: dy, left: dx, bottom: dy, right: dx)
+        if s.contentInset != inset { s.contentInset = inset }
     }
 
     func addShape(_ s: ArrakisCore.Shape) {
