@@ -72,7 +72,7 @@ Hardware: iPad Air 11-inch (M3), iPadOS 27.1, Apple Pencil; MacBook Pro (notched
 
 Found on device and fixed: canvas paper hidden under PencilKit's opaque background and fit-to-view drifting down to 0.1 zoom (`a7a3351`); shape/measure/text/frame tools removed by product decision. Earlier: menu bar item hidden behind the notch (added an Arrakis window with the same controls, `f746cff`); ad-hoc signing re-prompted for Keychain access on every rebuild (`install.sh` now signs with the Apple Development identity).
 
-All shipped slices exercised on device; F07 was dropped. Known gaps: the iPad learns new project tags only on reconnect, and after a Mac host restart the iPad took about 50 s to reconnect (not yet investigated). Performance has not been measured on hardware.
+All shipped slices exercised on device; F07 was dropped. Known gaps: the iPad learns new project tags only on reconnect, and the iPad reconnects 4–5 s after a Mac host restart (was ~50 s; retry cap lowered to 4 s in the foreground). Performance has not been measured on hardware.
 
 ## Agent implementation brief
 

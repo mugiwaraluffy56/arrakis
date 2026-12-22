@@ -24,7 +24,11 @@ scripts/install-ipad.sh <TEAM_ID>   # iPad on USB-C, unlocked; Team ID from Xcod
 
 First install only: on the iPad, trust your developer profile under **Settings → General → VPN & Device Management**. A free Personal Team build expires after 7 days; rerun the script to renew. (Or run `xcodegen generate && open Arrakis.xcodeproj`, pick the **ArrakisPad** scheme, set your Team and Run.)
 
-On the Mac, open the menu bar icon and choose **Pair iPad…**. On the iPad, go to **Settings → Scan pairing code**.
+On the Mac, open the Arrakis window (or the menu bar icon) and choose **Pair iPad…**. On the iPad, go to **Settings → Scan pairing code**. The Mac app starts at login by default (toggle in its window).
+
+Other MCP clients (Cursor, VS Code, Windsurf, Zed, Gemini CLI): add a stdio server with command
+`~/Library/Application Support/Arrakis/bin/arrakis-mcp`. To keep a repo's sketches separate, give that repo's agent
+`--project <name>` and pick the same project in the iPad's Done sheet; servers without `--project` see everything.
 
 ## Use
 

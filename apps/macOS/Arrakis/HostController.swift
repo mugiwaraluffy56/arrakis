@@ -32,6 +32,11 @@ final class HostController {
     var serviceName: String { Host.current().localizedName ?? "Arrakis Mac" }
 
     func start() async {
+        // Arrakis is useless unless the host runs, so it starts at login by default; the menu toggle opts out.
+        if !UserDefaults.standard.bool(forKey: "loginItemDefaulted") {
+            UserDefaults.standard.set(true, forKey: "loginItemDefaulted")
+            setLaunchAtLogin(true)
+        }
         do {
             let (hostId, psk) = try identity()
             let service = HostService(storage: storage, hostId: hostId, psk: psk, serviceName: serviceName,

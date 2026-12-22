@@ -136,7 +136,9 @@ public actor SyncClient {
             guard running else { break }
             let jitter = Double.random(in: 0...(backoff / 2))
             await sleepOrKick(.milliseconds(Int((backoff + jitter) * 1000)))
-            backoff = min(backoff * 2, 30)
+            // LAN peer and the loop only runs while the app is in the foreground: retry often so a Mac restart or
+            // wake is picked up within seconds (a 30 s cap made reconnects take ~50 s on device).
+            backoff = min(backoff * 2, 4)
         }
     }
 
@@ -166,11 +168,11 @@ public actor SyncClient {
         }
         do {
             return try await FramedConnection.connect(to: Endpoints.bonjour(name: p.name), psk: psk, identity: p.hostId,
-                                                      timeout: .seconds(6))
+                                                      timeout: .seconds(3))
         } catch {
             // Bonjour blocked or slow: fall back to the address from the pairing code.
             guard let host = p.host, let port = p.port, let ep = Endpoints.direct(host: host, port: port) else { throw error }
-            return try await FramedConnection.connect(to: ep, psk: psk, identity: p.hostId, timeout: .seconds(6))
+            return try await FramedConnection.connect(to: ep, psk: psk, identity: p.hostId, timeout: .seconds(3))
         }
     }
 
