@@ -19,6 +19,7 @@ enum RootSheet: String, Identifiable {
 struct CanvasScreen: View {
     @Environment(AppModel.self) private var app
     @AppStorage("fingerDrawing") private var fingerDrawing = false
+    @Environment(\.colorScheme) private var colorScheme
     @State var doc: CanvasDocument
     @State private var drawing: PKDrawing
     @State private var baseImage: UIImage?
@@ -54,17 +55,14 @@ struct CanvasScreen: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            ZStack {
-                CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, fingerDrawing: fingerDrawing,
-                               onDrawingChanged: drawingChanged, controller: controller)
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    .ignoresSafeArea(.keyboard)
-                overlays
-            }
-            .background(Theme.paper.ignoresSafeArea())
+        // No top bar: the canvas runs edge to edge and every control floats.
+        ZStack {
+            CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, fingerDrawing: fingerDrawing,
+                           onDrawingChanged: drawingChanged, controller: controller)
+                .ignoresSafeArea()
+            overlays
         }
+        .background(Theme.paper.ignoresSafeArea().environment(\.colorScheme, doc.base != nil ? .light : colorScheme))
         .onAppear {
             controller.mutate = { change in
                 change(&doc)
@@ -102,40 +100,16 @@ struct CanvasScreen: View {
 
     // MARK: Top bar
 
-    /// Quiet top bar: mark, canvas menu, connection chip and three secondary icons.
-    private var topBar: some View {
-        HStack(spacing: 4) {
-            ArrakisMark().frame(width: 26, height: 25).accessibilityLabel("Arrakis")
-            titleMenu
-            Spacer(minLength: 8)
-            connectionChip
-            Button { actions.show(.inbox) } label: {
-                Image(systemName: "tray").overlay(alignment: .topTrailing) {
-                    if app.sync.unreadCount > 0 {
-                        Circle().fill(Theme.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
-                    }
-                }
-            }
-            .accessibilityLabel(app.sync.unreadCount > 0 ? "Inbox, \(app.sync.unreadCount) unread" : "Inbox")
-            Menu {
-                Button("History", systemImage: "clock") { actions.show(.history) }
-                Button("Settings", systemImage: "gearshape") { actions.show(.settings) }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Theme.secondaryInk)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("More")
-        }
-        .buttonStyle(IconButtonStyle(size: 17, color: Theme.secondaryInk))
-        .padding(.leading, 20)
-        .padding(.trailing, 12)
-        .frame(height: 52)
-        .background(Theme.paper.ignoresSafeArea(edges: .top))
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-    }
-
-    private var titleMenu: some View {
+    /// Everything the old top bar held, in one menu behind the Arrakis mark (bottom-left).
+    private var homeMenu: some View {
         Menu {
+            Section(doc.title) {
+                Button("Rename…", systemImage: "pencil") { newTitle = doc.title; renaming = true }
+                Button(doc.isStoryboard ? "Storyboard steps…" : "Frames & storyboard…", systemImage: "rectangle.split.3x1") {
+                    showItems = true
+                }
+                Button("Delete canvas…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            }
             Section("Canvases") {
                 ForEach(app.canvases) { c in
                     Button { open(c.id) } label: {
@@ -150,25 +124,24 @@ struct CanvasScreen: View {
                 Button("Import file", systemImage: "folder") { actions.importFile() }
             }
             Section {
-                Button("Rename…", systemImage: "pencil") { newTitle = doc.title; renaming = true }
-                Button(doc.isStoryboard ? "Storyboard steps…" : "Frames & storyboard…", systemImage: "rectangle.split.3x1") {
-                    showItems = true
+                Button(app.sync.unreadCount > 0 ? "Inbox (\(app.sync.unreadCount) new)" : "Inbox", systemImage: "tray") {
+                    actions.show(.inbox)
                 }
-                Button("Delete canvas…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                Button("History", systemImage: "clock") { actions.show(.history) }
+                Button("Settings", systemImage: "gearshape") { actions.show(.settings) }
             }
         } label: {
-            HStack(spacing: 5) {
-                Text(doc.title).font(Theme.font(15, bold: true)).tracking(-0.2).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.secondaryInk)
-            }
-            .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 44)
-            .frame(maxWidth: 320, alignment: .leading)
-            .contentShape(Rectangle())
+            ArrakisMark().frame(width: 24, height: 23)
+                .frame(width: 44, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    if app.sync.unreadCount > 0 {
+                        Circle().fill(Theme.accent).frame(width: 8, height: 8).offset(x: -6, y: 7)
+                    }
+                }
+                .contentShape(Rectangle())
         }
-        .accessibilityLabel("Canvas: \(doc.title)")
-        .accessibilityHint("Switch, create, rename or delete canvases")
+        .accessibilityLabel(app.sync.unreadCount > 0 ? "Menu, \(app.sync.unreadCount) unread in Inbox" : "Menu")
+        .accessibilityHint("Canvases, inbox, history and settings. Current canvas: \(doc.title)")
     }
 
     private var connectionChip: some View {
@@ -212,27 +185,28 @@ struct CanvasScreen: View {
             VStack(spacing: 12) {
                 Spacer()
                 if let toast {
-                    Text(toast).font(Theme.font(14)).foregroundStyle(.white)
+                    Text(toast).font(Theme.font(14)).foregroundStyle(Theme.paper)
                         .padding(.horizontal, 15).padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.15, green: 0.15, blue: 0.125)))
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.ink))
                         .transition(.opacity)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
-                noteBar
-            }
-            .padding(.bottom, 24)
-            .animation(.easeOut(duration: 0.2), value: toast)
-
-            VStack {
-                Spacer()
-                HStack {
-                    Spacer()
-                    zoomChip
+                HStack(alignment: .bottom, spacing: 12) {
+                    HStack(spacing: 0) {
+                        homeMenu
+                        connectionChip
+                    }
+                    .floatingCard()
+                    .opacity(noteFocused ? 0 : 1) // the keyboard lifts the note bar over this row
+                    Spacer(minLength: 0)
+                    noteBar
+                    Spacer(minLength: 0)
+                    zoomChip.opacity(noteFocused ? 0 : 1)
                 }
+                .padding(.horizontal, 20)
             }
-            .padding(.trailing, 20)
-            .padding(.bottom, 30)
-            .opacity(noteFocused ? 0 : 1) // the keyboard lifts the note bar next to it
+            .padding(.bottom, 20)
+            .animation(.easeOut(duration: 0.2), value: toast)
         }
         .background(shortcuts)
     }
@@ -333,11 +307,11 @@ struct CanvasScreen: View {
             .accessibilityHint("Preview and send this sketch to your Mac")
         }
         .padding(5)
-        .frame(width: 540)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white))
+        .frame(maxWidth: 540)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
             .stroke(noteFocused ? Theme.secondaryInk.opacity(0.5) : Theme.border, lineWidth: 1))
-        .shadow(color: Color(red: 0.16, green: 0.14, blue: 0.07).opacity(0.06), radius: 9, y: 4)
+        .shadow(color: Theme.shadow.opacity(0.08), radius: 9, y: 4)
     }
 
     // MARK: Behavior
@@ -426,7 +400,7 @@ struct WidthPicker: View {
                             set: { if marker { controller.markerWidth = $0 } else { controller.pencilWidth = $0 } })
         VStack(alignment: .leading, spacing: 14) {
             Text(marker ? "Marker width" : "Pencil width").font(Theme.font(15, bold: true))
-            Capsule().fill(Color(uiColor: controller.color).opacity(marker ? 0.45 : 1))
+            Capsule().fill(Theme.displayed(controller.color).opacity(marker ? 0.45 : 1))
                 .frame(width: 200, height: max(1, min(width.wrappedValue, 40)))
                 .frame(height: 44)
                 .accessibilityHidden(true)

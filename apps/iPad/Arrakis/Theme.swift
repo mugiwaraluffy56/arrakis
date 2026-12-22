@@ -1,20 +1,36 @@
+import PencilKit
 import SwiftUI
 import UIKit
 
 /// Monochrome chrome on warm paper with DM Sans. Color only carries meaning: status dots, unread, ink, errors.
+/// Every surface color has a light and a dark value and follows the system (or the Settings override).
 enum Theme {
-    static let paper = Color(red: 0xfb / 255, green: 0xfb / 255, blue: 0xf9 / 255)
-    static let paperUI = UIColor(red: 0xfb / 255, green: 0xfb / 255, blue: 0xf9 / 255, alpha: 1)
-    static let dotUI = UIColor(red: 0xd9 / 255, green: 0xd9 / 255, blue: 0xd3 / 255, alpha: 1)
-    static let ink = Color(red: 0x22 / 255, green: 0x22 / 255, blue: 0x1f / 255)
-    static let secondaryInk = Color(red: 0x63 / 255, green: 0x64 / 255, blue: 0x5f / 255)
-    static let accent = Color(red: 0xfa / 255, green: 0x60 / 255, blue: 0x27 / 255)
-    static let accentSoft = Color(red: 0xff / 255, green: 0xe8 / 255, blue: 0xda / 255)
-    static let accentStrong = Color(red: 0xdf / 255, green: 0x4c / 255, blue: 0x13 / 255)
-    static let border = Color(red: 0xe5 / 255, green: 0xe4 / 255, blue: 0xdf / 255)
-    static let live = Color(red: 0x41 / 255, green: 0xa8 / 255, blue: 0x76 / 255)
-    static let hover = Color(red: 0xf4 / 255, green: 0xf3 / 255, blue: 0xf0 / 255)
-    static let selected = Color(red: 0xea / 255, green: 0xe9 / 255, blue: 0xe5 / 255)
+    static let paperUI = dynamic(0xfbfbf9, 0x161615)
+    static let paper = Color(uiColor: paperUI)
+    static let surface = Color(uiColor: dynamic(0xffffff, 0x232321))
+    static let dotUI = dynamic(0xd9d9d3, 0x3d3d39)
+    static let ink = Color(uiColor: dynamic(0x22221f, 0xecece7))
+    static let secondaryInk = Color(uiColor: dynamic(0x63645f, 0xa4a49d))
+    static let accent = Color(uiColor: dynamic(0xfa6027, 0xff7a45))
+    static let accentStrong = Color(uiColor: dynamic(0xdf4c13, 0xff8a5c))
+    static let border = Color(uiColor: dynamic(0xe5e4df, 0x363632))
+    static let live = Color(uiColor: dynamic(0x41a876, 0x4cc38a))
+    static let hover = Color(uiColor: dynamic(0xf4f3f0, 0x2d2d2a))
+    static let selected = Color(uiColor: dynamic(0xeae9e5, 0x3a3a36))
+    static let shadow = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : UIColor(red: 0.16, green: 0.11, blue: 0.03, alpha: 1) })
+
+    static func dynamic(_ light: UInt32, _ dark: UInt32) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? rgb(dark) : rgb(light) }
+    }
+
+    private static func rgb(_ v: UInt32) -> UIColor {
+        UIColor(red: CGFloat(v >> 16 & 0xff) / 255, green: CGFloat(v >> 8 & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    }
+
+    /// An ink color as PencilKit shows it on screen: dark inks are inverted in dark mode (exports stay as picked).
+    static func displayed(_ ink: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? PKInkingTool.convertColor(ink, from: .light, to: .dark) : ink })
+    }
 
     /// Dot spacing on the canvas, in canvas points.
     static let dotSpacing: CGFloat = 22
@@ -24,16 +40,16 @@ enum Theme {
     }
 }
 
-/// Floating white card used for every control group on the canvas.
+/// Floating card used for every control group on the canvas.
 struct FloatingCard: ViewModifier {
     var radius: CGFloat = 15
     func body(content: Content) -> some View {
         content
             .padding(3)
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.white))
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.surface))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Theme.border, lineWidth: 1))
-            .shadow(color: Color(red: 0.16, green: 0.11, blue: 0.03).opacity(0.06), radius: 2, y: 2)
-            .shadow(color: Color(red: 0.16, green: 0.11, blue: 0.03).opacity(0.03), radius: 10, y: 6)
+            .shadow(color: Theme.shadow.opacity(0.06), radius: 2, y: 2)
+            .shadow(color: Theme.shadow.opacity(0.05), radius: 10, y: 6)
     }
 }
 
@@ -64,11 +80,11 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.font(16, bold: true))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.paper)
             .padding(.horizontal, 18)
             .frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(configuration.isPressed ? Color.black : Theme.ink))
+                .fill(Theme.ink.opacity(configuration.isPressed ? 0.8 : 1)))
     }
 }
 
@@ -86,12 +102,12 @@ struct ArrakisMark: View {
             body.addQuadCurve(to: CGPoint(x: 27, y: 34), control: CGPoint(x: 34, y: 38))
             body.addQuadCurve(to: CGPoint(x: 13, y: 34), control: CGPoint(x: 20, y: 39))
             body.addQuadCurve(to: CGPoint(x: 1, y: 32), control: CGPoint(x: 6, y: 37))
-            ctx.fill(body, with: .color(Color(red: 0x20 / 255, green: 0x20 / 255, blue: 0x1e / 255)))
-            ctx.stroke(Path(ellipseIn: CGRect(x: 9, y: 8, width: 24, height: 20)), with: .color(.white), lineWidth: 2.4)
+            ctx.fill(body, with: .color(Theme.ink))
+            ctx.stroke(Path(ellipseIn: CGRect(x: 9, y: 8, width: 24, height: 20)), with: .color(Theme.paper), lineWidth: 2.4)
             var eyes = Path()
             eyes.move(to: CGPoint(x: 17, y: 16)); eyes.addLine(to: CGPoint(x: 17, y: 20))
             eyes.move(to: CGPoint(x: 25, y: 16)); eyes.addLine(to: CGPoint(x: 25, y: 20))
-            ctx.stroke(eyes, with: .color(.white), style: StrokeStyle(lineWidth: 3.1, lineCap: .round))
+            ctx.stroke(eyes, with: .color(Theme.paper), style: StrokeStyle(lineWidth: 3.1, lineCap: .round))
         }
         .aspectRatio(42 / 40, contentMode: .fit)
         .accessibilityHidden(true)

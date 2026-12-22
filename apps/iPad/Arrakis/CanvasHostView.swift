@@ -17,7 +17,9 @@ struct CanvasHostView: UIViewRepresentable {
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = LayoutAwareCanvasView()
         canvas.onLayout = { [weak coordinator = context.coordinator] c in coordinator?.didLayout(c) }
-        canvas.overrideUserInterfaceStyle = .light // ink renders as on paper
+        // Follows light/dark: PencilKit shows dark inks inverted in dark mode; exports always render light.
+        // Canvases over a screenshot stay light, or inverted (white) ink would vanish on the white image.
+        if doc.base != nil { canvas.overrideUserInterfaceStyle = .light }
         // Transparent: PencilKit's own background would cover the grid and paper views beneath the ink.
         // The paper color is drawn by SwiftUI behind this view.
         canvas.backgroundColor = .clear
@@ -199,6 +201,7 @@ final class LayoutAwareCanvasView: PKCanvasView {
 final class DotGridView: UIView {
     private var step: CGFloat = 0
     private var displayScale: CGFloat = 0
+    private var style: UIUserInterfaceStyle = .unspecified
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -216,10 +219,13 @@ final class DotGridView: UIView {
         while spacing > 44 { spacing /= 2 }
         // Whole device pixels per cell, so the pattern doesn't drift across the screen.
         let step = max(1, (spacing * scale).rounded()) / scale
-        if step != self.step || scale != displayScale {
+        let style = s.traitCollection.userInterfaceStyle
+        if step != self.step || scale != displayScale || style != self.style {
             self.step = step
             displayScale = scale
-            backgroundColor = UIColor(patternImage: Self.tile(step: step, scale: scale))
+            self.style = style
+            let dot = Theme.dotUI.resolvedColor(with: s.traitCollection)
+            backgroundColor = UIColor(patternImage: Self.tile(step: step, scale: scale, dot: dot))
         }
         let visible = s.bounds
         let origin = CGPoint(x: (visible.minX / step).rounded(.down) * step, y: (visible.minY / step).rounded(.down) * step)
@@ -229,12 +235,12 @@ final class DotGridView: UIView {
         if self.frame != frame { self.frame = frame }
     }
 
-    private static func tile(step: CGFloat, scale: CGFloat) -> UIImage {
+    private static func tile(step: CGFloat, scale: CGFloat, dot: UIColor) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = false
         return UIGraphicsImageRenderer(size: CGSize(width: step, height: step), format: format).image { _ in
-            Theme.dotUI.setFill()
+            dot.setFill()
             UIBezierPath(ovalIn: CGRect(x: step / 2 - 1.05, y: step / 2 - 1.05, width: 2.1, height: 2.1)).fill()
         }
     }

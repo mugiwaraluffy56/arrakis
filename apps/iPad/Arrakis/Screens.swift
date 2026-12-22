@@ -11,6 +11,7 @@ struct RootView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var pickingPhoto = false
     @State private var importingFile = false
+    @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
         Group {
@@ -25,7 +26,7 @@ struct RootView: View {
         .font(Theme.font(16))
         .foregroundStyle(Theme.ink)
         .tint(Theme.ink)
-        .preferredColorScheme(.light)
+        .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .sheet(item: $sheet) { s in
             NavigationStack {
                 Group {
@@ -244,6 +245,7 @@ struct FullImage: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @AppStorage("fingerDrawing") private var fingerDrawing = false
+    @AppStorage("appearance") private var appearance = "system"
     @State private var scanning = false
     @State private var pasted = ""
     @State private var confirmClear: String?
@@ -265,6 +267,15 @@ struct SettingsView: View {
                 }
             } header: { Text("Mac") } footer: {
                 Text("On the Mac: Arrakis menu bar → Pair iPad…. If the iPad can't find the Mac, allow Local Network for Arrakis in Settings → Privacy & Security.")
+            }
+            Section("Appearance") {
+                Picker("Appearance", selection: $appearance) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .pickerStyle(.segmented)
+                Text("Sketches always reach your agent as dark ink on white.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Drawing") {
                 Toggle("Draw with finger", isOn: $fingerDrawing)

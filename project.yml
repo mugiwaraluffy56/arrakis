@@ -82,4 +82,3 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
         UIAppFonts: [DMSans_400Regular.ttf, DMSans_700Bold.ttf]
-        UIUserInterfaceStyle: Light
