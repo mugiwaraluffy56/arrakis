@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arrakis: draw your prompt</title>
 <meta name="description" content="Sketch on your iPad. Your coding agent on the Mac sees it live, with every mark numbered, and can draw back.">
-<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#161615" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0e0e0d">
 <meta property="og:title" content="Arrakis: draw your prompt">
 <meta property="og:description" content="Sketch on your iPad. Your coding agent on the Mac sees it live, with every mark numbered, and can draw back.">
 <meta property="og:type" content="website">
@@ -14,176 +13,176 @@
 <meta property="og:image" content="https://mugiwaraluffy56.github.io/arrakis/icon.png">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preload" href="fonts/DMSans_700Bold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="fonts/DMSans_400Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="fonts/Caveat_700Bold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="sketch.webp" as="image">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="mark" viewBox="0 0 42 40"><path fill="currentColor" d="M1 32Q5 29 6 20C7 1 34-1 37 17Q38 26 42 32Q34 38 27 34Q20 39 13 34Q6 37 1 32Z"/><g fill="none" stroke="var(--bg)" stroke-linecap="round"><ellipse cx="21" cy="18" rx="12" ry="10" stroke-width="2.4"/><path d="M17 16V20M25 16V20" stroke-width="3.1"/></g></symbol></svg>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top wrap">
-  <a class="brand" href="#main" aria-label="Arrakis home"><img src="mark.svg" alt="" width="30" height="29">Arrakis</a>
+<header class="top frame">
+  <a class="brand" href="#main"><svg aria-hidden="true"><use href="#mark"/></svg>Arrakis</a>
   <nav aria-label="Sections">
-    <a href="#loop">How it works</a>
-    <a href="#agents">For agents</a>
+    <a href="#how">How it works</a>
     <a href="#install">Install</a>
+    <a href="#faq">FAQ</a>
     <a class="gh" href="https://github.com/mugiwaraluffy56/arrakis">GitHub</a>
   </nav>
 </header>
 
 <main id="main">
-<section class="hero wrap" aria-labelledby="hero-title">
-  <div class="pitch">
-    <h1 id="hero-title">Draw your prompt.</h1>
-    <p class="lede">Sketch on your iPad. Claude Code or Codex on your Mac sees the canvas live, every mark numbered in the order you drew it, and can circle things back on your screen.</p>
+<section class="hero frame" aria-labelledby="hero-title">
+  <div class="copy">
+    <h1 id="hero-title">Draw your <em>prompt.</em></h1>
+    <p>Sketch on your iPad. Claude Code or Codex on your Mac sees the canvas as you draw, every mark numbered, and can circle things back on your screen.</p>
     <div class="actions">
-      <a class="button primary" href="#install">Install Arrakis</a>
-      <a class="button" href="https://github.com/mugiwaraluffy56/arrakis">View source</a>
+      <a class="cta" href="#install">Install Arrakis</a>
+      <a class="ghost" href="https://github.com/mugiwaraluffy56/arrakis">View source</a>
     </div>
-    <p class="fine">Free and open source. iPad with iPadOS 18 or later, Mac with macOS 15 or later.</p>
+    <small>Free and open source. iPadOS 18 and macOS 15 or later.</small>
   </div>
 
-  <figure class="demo" aria-labelledby="demo-caption">
-    <div class="ipad">
-      <div class="board-wrap">
-        <svg id="board" class="board" viewBox="0 0 800 560" role="img" aria-labelledby="board-label">
-          <title id="board-label">Demo canvas. A sketch over an app screenshot asks to move the Save button to the top right. Draw on it to add your own marks.</title>
-          <g class="shot" aria-hidden="true">
-            <rect x="40" y="40" width="560" height="380" rx="12" class="shot-win"/>
-            <path d="M40 52a12 12 0 0 1 12-12h536a12 12 0 0 1 12 12v24H40z" class="shot-bar"/>
-            <circle cx="62" cy="58" r="5" class="shot-dot"/><circle cx="80" cy="58" r="5" class="shot-dot"/><circle cx="98" cy="58" r="5" class="shot-dot"/>
-            <rect x="40" y="76" width="130" height="344" class="shot-side"/>
-            <rect x="58" y="100" width="88" height="10" rx="5" class="shot-line"/>
-            <rect x="58" y="124" width="70" height="10" rx="5" class="shot-line"/>
-            <rect x="58" y="148" width="80" height="10" rx="5" class="shot-line"/>
-            <rect x="196" y="100" width="220" height="18" rx="6" class="shot-head"/>
-            <rect x="196" y="138" width="370" height="10" rx="5" class="shot-line"/>
-            <rect x="196" y="158" width="340" height="10" rx="5" class="shot-line"/>
-            <rect x="196" y="178" width="355" height="10" rx="5" class="shot-line"/>
-            <rect x="196" y="214" width="170" height="110" rx="8" class="shot-card"/>
-            <rect x="382" y="214" width="170" height="110" rx="8" class="shot-card"/>
-            <rect x="196" y="362" width="84" height="32" rx="8" class="shot-btn"/>
-            <text x="238" y="383" class="shot-btn-text" text-anchor="middle">Save</text>
-          </g>
-          <g id="ink" class="ink"></g>
-          <g id="agent" class="agent"></g>
-          <g id="badges" class="badges"></g>
-        </svg>
-        <p class="hint" id="hint" aria-hidden="true">Your turn: draw anywhere</p>
+  <div class="showcase">
+    <div class="device">
+      <div class="app" data-stage="0" role="img" aria-label="Arrakis on iPad: a hand-drawn computer with a note asking for pixel art">
+        <div class="bar" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16"/></svg>
+          <b id="file">Happy Mac</b>
+          <span class="state"><i></i><span id="state">Live on your Mac</span></span>
+          <svg viewBox="0 0 24 24"><path d="M3 13l3-9h12l3 9v6H3zM3 13h5l2 3h4l2-3h5"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5M12 7v6l4 2"/></svg>
+        </div>
+        <div class="art">
+          <img class="sketch" src="sketch.webp" alt="" width="1254" height="1254">
+          <img class="build" src="build.webp" alt="" width="1254" height="1254">
+
+          <div class="badges only-0" aria-hidden="true">
+            <b style="left:27%;top:24%">1</b><b style="left:84%;top:9%">2</b>
+          </div>
+          <div class="ink ink-ask only-0" aria-hidden="true">
+            <span>make it pixel art</span>
+            <svg viewBox="0 0 120 65"><path pathLength="1" d="M100 6Q98 62 10 48m13-12L7 48l12 13"/></svg>
+          </div>
+
+          <div class="ink ink-fix only-2" aria-hidden="true">
+            <span>bigger smile!</span>
+            <svg viewBox="0 0 300 130"><path pathLength="1" d="M286 9Q262 88 156 63m16-12-19 11 14 17"/></svg>
+          </div>
+          <div class="agent only-2" aria-hidden="true">
+            <svg viewBox="0 0 100 60" preserveAspectRatio="none"><ellipse pathLength="1" cx="50" cy="30" rx="47" ry="26"/></svg>
+            <span>this one?</span>
+          </div>
+        </div>
+
+        <div class="tools" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 15 16 3q2-2 4 0t0 4L8 19l-5 1zM14 5l5 5"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M5 13 16 2l6 6-11 11zM7 15l-4 4 3 2 3-4M9 10l5 5"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M3 13 14 2l8 8-11 11H8l-5-5zM8 8l8 8M10 21h11"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M8 17C-3 13 3 4 12 4s14 10 4 13q-8 3-8-1t4 0q2 6-7 6"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M5 7V4h14v3m-7-3v16m-4 0h8"/></svg>
+          <i></i>
+        </div>
+        <div class="composer" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M20 11l-8 8a5.3 5.3 0 0 1-7.5-7.5l9-9a3.6 3.6 0 0 1 5 5l-9 9a1.9 1.9 0 0 1-2.7-2.7L15 6"/></svg>
+          <span id="note">Keep the little stars</span>
+          <strong>Done</strong>
+        </div>
       </div>
-      <div class="ipad-bar" aria-hidden="true"><span class="live"><i></i>Live</span><span class="done">Done</span></div>
     </div>
 
-    <div class="term" aria-live="polite" aria-label="What the agent receives">
-      <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>agent on your Mac</span></div>
-      <pre id="term"></pre>
+    <div class="console">
+      <div class="tabs" role="tablist" aria-label="Demo steps">
+        <button role="tab" id="tab-0" aria-selected="true" aria-controls="log"><span>Sketch</span></button>
+        <button role="tab" id="tab-1" aria-selected="false" aria-controls="log" tabindex="-1"><span>Result</span></button>
+        <button role="tab" id="tab-2" aria-selected="false" aria-controls="log" tabindex="-1"><span>Feedback</span></button>
+        <span class="where">agent on your Mac</span>
+      </div>
+      <ol class="log" id="log" role="tabpanel" aria-labelledby="tab-0" aria-live="polite"></ol>
     </div>
-    <div class="demo-controls">
-      <button type="button" id="replay" class="link">Replay</button>
-      <button type="button" id="clear" class="link">Clear my marks</button>
-    </div>
-    <figcaption id="demo-caption" class="visually-hidden">Interactive demo of the Arrakis loop: the sketch, what the agent reads, and the agent's reply drawn in blue.</figcaption>
-  </figure>
-</section>
-
-<section id="loop" class="loop wrap" aria-labelledby="loop-title">
-  <h2 id="loop-title">One loop, no exporting</h2>
-  <ol class="steps">
-    <li>
-      <span class="num" aria-hidden="true">1</span>
-      <h3>Draw on the iPad</h3>
-      <p>Every canvas streams to your Mac as you draw. There is no export step and no upload button.</p>
-    </li>
-    <li>
-      <span class="num" aria-hidden="true">2</span>
-      <h3>Ask your agent</h3>
-      <p>Say “implement my sketch.” The agent sees the canvas as it is right now, cropped to where you drew, with each mark numbered in drawing order.</p>
-    </li>
-    <li>
-      <span class="num" aria-hidden="true">3</span>
-      <h3>Mark up the result</h3>
-      <p>The agent sends a screenshot of what it built. It opens on the iPad as a new canvas, ready for your next round of ink.</p>
-    </li>
-    <li>
-      <span class="num agent-num" aria-hidden="true">4</span>
-      <h3>Point at things together</h3>
-      <p>The agent can circle, arrow and label on your canvas in blue, on its own layer. Hide it or clear it with one tap.</p>
-    </li>
-  </ol>
-</section>
-
-<section class="details wrap" aria-labelledby="details-title">
-  <h2 id="details-title">Built for how you actually talk about a drawing</h2>
-  <dl class="facts">
-    <div><dt>“This one, and this one”</dt><dd>Marks are numbered in the order you drew them, so pointing while you talk maps to ① and ②. Marks added since the agent last looked are flagged in orange.</dd></div>
-    <div><dt>Crops, not posters</dt><dd>A huge, mostly empty canvas comes back as tight crops of where the ink is, capped at 1600 px. The agent can ask for any region at full detail.</dd></div>
-    <div><dt>Watch while you draw</dt><dd>Tell the agent you are sketching now and it waits until you pause, then reads only the new marks.</dd></div>
-    <div><dt>Your ink stays yours</dt><dd>The agent's blue marks never mix into your drawing or into anything that gets saved or sent.</dd></div>
-    <div><dt>Stays on your network</dt><dd>iPad and Mac talk directly over Wi-Fi, encrypted with a key you share by scanning a QR code. No account, no cloud.</dd></div>
-    <div><dt>Works offline</dt><dd>Tap Done without a connection and the sketch waits safely on the iPad until your Mac is back.</dd></div>
-  </dl>
-</section>
-
-<section id="agents" class="agents wrap" aria-labelledby="agents-title">
-  <div class="agents-copy">
-    <h2 id="agents-title">For agents</h2>
-    <p>Arrakis ships an MCP server, so any client that speaks MCP can use it. Claude Code and Codex are tested. The agent pulls when you ask; Arrakis never starts or interrupts it.</p>
   </div>
-  <table class="tools">
-    <caption class="visually-hidden">Tools the Arrakis MCP server provides</caption>
-    <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
-    <tbody>
-      <tr><th scope="row"><code>get_sketch</code></th><td>The canvas right now: smart crops, numbered marks, your note, what is on your screen, and screenshot context.</td></tr>
-      <tr><th scope="row"><code>wait_for_changes</code></th><td>Waits, up to two minutes, for you to draw and pause, then returns only the new marks.</td></tr>
-      <tr><th scope="row"><code>send_to_ipad</code></th><td>Sends a PNG or JPEG to the iPad as a new canvas to draw on.</td></tr>
-      <tr><th scope="row"><code>draw_on_canvas</code></th><td>Draws rectangles, ellipses, arrows, lines and labels on your canvas in its own layer.</td></tr>
-      <tr><th scope="row"><code>list_sketches</code></th><td>Recent sketches you saved with Done, and whether an agent has read them.</td></tr>
-    </tbody>
-  </table>
 </section>
 
-<section id="install" class="install wrap" aria-labelledby="install-title">
-  <h2 id="install-title">Install</h2>
-  <p class="install-lede">Arrakis builds from source with Xcode. A free Apple ID is enough to put it on your own iPad.</p>
+<section class="how frame" id="how" aria-labelledby="how-title">
+  <h2 id="how-title">From ink to build, and back</h2>
+  <div class="walk">
+    <div class="compare" style="--cut:50%">
+      <img src="build.webp" alt="The agent's pixel-art build of the computer" width="1254" height="1254" loading="lazy">
+      <img class="before" src="sketch.webp" alt="The hand-drawn computer it started from" width="1254" height="1254" loading="lazy">
+      <span class="tag tag-l" aria-hidden="true">your sketch</span>
+      <span class="tag tag-r" aria-hidden="true">what it built</span>
+      <div class="line" aria-hidden="true"><span><svg viewBox="0 0 24 24"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></svg></span></div>
+      <input type="range" min="0" max="100" value="50" aria-label="Compare sketch and build" aria-valuetext="50% sketch">
+    </div>
+    <ol class="steps">
+      <li>
+        <h3>Draw on the iPad</h3>
+        <p>Every canvas streams to your Mac while you draw. There is no export step and no upload button.</p>
+      </li>
+      <li>
+        <h3>Ask your agent <code>get_sketch</code></h3>
+        <p>Say “implement my sketch.” It gets the canvas cropped to your ink, each mark numbered in the order you drew it, so “this one and this one” means something.</p>
+      </li>
+      <li>
+        <h3>Mark up the result <code>send_to_ipad</code></h3>
+        <p>The agent sends a screenshot of what it built. It opens on the iPad as a new canvas, ready for your next round of ink.</p>
+      </li>
+      <li>
+        <h3>Point at things together <code>draw_on_canvas</code></h3>
+        <p>When it needs to ask, the agent circles and labels things in blue on its own layer. Hide it or clear it with one tap.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="install frame" id="install" aria-labelledby="install-title">
+  <div class="side">
+    <h2 id="install-title">Get Arrakis</h2>
+    <p>Builds from source with Xcode in a few minutes. A free Apple ID is enough to put it on your own iPad.</p>
+    <p>iPad and Mac talk directly over your Wi‑Fi, encrypted with a key you share by scanning a QR code. No account, no cloud.</p>
+  </div>
   <ol class="setup">
     <li>
       <h3>Install the Mac app and the MCP server</h3>
       <p>Needs Xcode and XcodeGen (<code>brew install xcodegen</code>). The flags register Arrakis with Claude Code and Codex.</p>
       <div class="code"><pre><code>git clone https://github.com/mugiwaraluffy56/arrakis
 cd arrakis
-scripts/install.sh --claude --codex</code></pre><button type="button" class="copy" data-copy="git clone https://github.com/mugiwaraluffy56/arrakis&#10;cd arrakis&#10;scripts/install.sh --claude --codex">Copy</button></div>
+scripts/install.sh --claude --codex</code></pre><button type="button" class="copy-btn" data-copy="git clone https://github.com/mugiwaraluffy56/arrakis&#10;cd arrakis&#10;scripts/install.sh --claude --codex">Copy</button></div>
     </li>
     <li>
       <h3>Put the app on your iPad</h3>
-      <p>Plug the iPad in, then run this with your team ID from Xcode → Settings → Accounts. A free personal team works; run it again every 7 days to renew.</p>
-      <div class="code"><pre><code>scripts/install-ipad.sh YOUR_TEAM_ID</code></pre><button type="button" class="copy" data-copy="scripts/install-ipad.sh YOUR_TEAM_ID">Copy</button></div>
+      <p>Plug the iPad in and run this with your team ID from Xcode → Settings → Accounts. A free personal team works; run it again every 7 days to renew.</p>
+      <div class="code"><pre><code>scripts/install-ipad.sh YOUR_TEAM_ID</code></pre><button type="button" class="copy-btn" data-copy="scripts/install-ipad.sh YOUR_TEAM_ID">Copy</button></div>
     </li>
     <li>
       <h3>Pair them</h3>
-      <p>On the Mac, open Arrakis and choose <strong>Pair iPad…</strong>. On the iPad, open Settings → <strong>Scan pairing code</strong>.</p>
+      <p>On the Mac, open Arrakis and choose <strong>Pair iPad…</strong> On the iPad, open Settings → <strong>Scan pairing code</strong>.</p>
     </li>
     <li>
       <h3>Ask your agent</h3>
-      <p>Draw something, then tell Claude Code or Codex: “look at my sketch.”</p>
+      <p>Draw something, then tell Claude Code or Codex <span class="hand">“look at my sketch”</span></p>
     </li>
   </ol>
 </section>
 
-<section class="faq wrap" aria-labelledby="faq-title">
+<section class="faq frame" id="faq" aria-labelledby="faq-title">
   <h2 id="faq-title">Questions</h2>
   <div class="qs">
     <details><summary>Do I need an Apple Pencil?</summary><p>No. Turn on finger drawing in Settings. With it off, a finger pans the canvas and only the Pencil draws.</p></details>
-    <details><summary>Does drawing start my agent?</summary><p>No. You decide when to prompt it. Arrakis only answers when the agent asks, and shows you when a sketch has been read.</p></details>
-    <details><summary>Is it on the App Store?</summary><p>Not yet. Today you build it from source, which takes a few minutes with the scripts above.</p></details>
+    <details><summary>Does drawing start my agent?</summary><p>No. You decide when to prompt it. Arrakis only answers when the agent asks, and the Mac app shows you when a sketch has been read.</p></details>
+    <details><summary>Which agents work?</summary><p>Any MCP client. Claude Code and Codex are tested, including passing the images to the model. The tools are <code>get_sketch</code>, <code>wait_for_changes</code>, <code>send_to_ipad</code>, <code>draw_on_canvas</code> and <code>list_sketches</code>.</p></details>
     <details><summary>Where do my sketches go?</summary><p>To your Mac, in <code>~/Library/Application Support/Arrakis</code>, over your local network. Nothing is uploaded anywhere else.</p></details>
-    <details><summary>Which agents work?</summary><p>Any MCP client. Claude Code and Codex are tested, including passing the images to the model.</p></details>
+    <details><summary>Can I draw while my Mac is offline?</summary><p>Yes. The iPad keeps everything locally and catches the Mac up when it reconnects.</p></details>
+    <details><summary>Is it on the App Store?</summary><p>Not yet. Today you build it from source with the scripts above.</p></details>
   </div>
 </section>
 </main>
 
-<footer class="foot wrap">
-  <a class="brand" href="#main"><img src="mark.svg" alt="" width="24" height="23">Arrakis</a>
-  <p>Made for people who think with a pen.</p>
+<footer class="foot frame">
+  <a class="brand" href="#main"><svg aria-hidden="true"><use href="#mark"/></svg>Arrakis</a>
+  <span class="hand">made for people who think with a pen</span>
   <a href="https://github.com/mugiwaraluffy56/arrakis">Source on GitHub</a>
 </footer>
-<script src="demo.js" defer></script>
+<script src="demo.js"></script>
 </body>
 </html>
