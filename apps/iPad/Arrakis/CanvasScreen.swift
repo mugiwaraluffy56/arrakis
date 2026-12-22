@@ -177,10 +177,8 @@ struct DoneSheet: View {
     @State private var frameId: String?
     @State private var project: String?
     @State private var preview: AppModel.DonePreview?
-    @State private var voiceNote = ""
     @State private var sending = false
-    @State private var recorder = VoiceRecorder()
-    /// Matches the Mac's manifest validation for note and voiceNote.
+    /// Matches the Mac's manifest validation for note length.
     static let maxText = 10_000
 
     init(doc: CanvasDocument, drawing: PKDrawing, finish: @escaping (CanvasDocument?) -> Void) {
@@ -215,12 +213,6 @@ struct DoneSheet: View {
                         }
                     }
                 }
-                Section {
-                    VoiceNoteRow(recorder: recorder, transcript: $voiceNote)
-                        .onChange(of: voiceNote) { _, v in if v.count > Self.maxText { voiceNote = String(v.prefix(Self.maxText)) } }
-                } header: { Text("Voice note") } footer: {
-                    Text("Transcribed on this iPad. Edit the text before sending.")
-                }
                 if !app.sync.projects.isEmpty || project != nil {
                     Section("Project") {
                         Picker("Project", selection: $project) {
@@ -241,7 +233,6 @@ struct DoneSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        recorder.cancel()
                         var d = doc
                         d.note = note
                         finish(d == doc ? nil : d)
@@ -260,10 +251,8 @@ struct DoneSheet: View {
     private func send() async {
         guard let preview else { return }
         sending = true
-        await recorder.stopAndWait() // the final transcript lands in voiceNote before we read it
-        let voice = voiceNote.trimmingCharacters(in: .whitespacesAndNewlines)
         let ok = await app.commit(doc, drawing: drawing, preview: preview, note: note,
-                                  voiceNote: voice.isEmpty ? nil : voice, frameId: frameId, project: project)
+                                  frameId: frameId, project: project)
         sending = false
         if ok, let updated = app.canvases.first(where: { $0.id == doc.id }) { finish(updated) }
     }

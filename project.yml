@@ -79,7 +79,5 @@ targets:
         NSBonjourServices: [_arrakis._tcp]
         NSLocalNetworkUsageDescription: Arrakis connects to your paired Mac on the local network to send sketches and receive screenshots.
         NSCameraUsageDescription: Arrakis uses the camera only to scan the pairing code shown on your Mac.
-        NSMicrophoneUsageDescription: Arrakis records a voice note only while you hold the talk button.
-        NSSpeechRecognitionUsageDescription: Arrakis transcribes your voice note on this iPad so you can attach it to a sketch.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false

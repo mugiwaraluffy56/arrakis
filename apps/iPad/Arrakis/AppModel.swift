@@ -185,7 +185,7 @@ final class AppModel {
     }
 
     /// Freezes the snapshot locally (durable "Saved on iPad"), then the sync client uploads it.
-    func commit(_ doc: CanvasDocument, drawing: PKDrawing, preview: DonePreview, note: String, voiceNote: String?,
+    func commit(_ doc: CanvasDocument, drawing: PKDrawing, preview: DonePreview, note: String,
                 frameId: String?, project: String?) async -> Bool {
         var files: [String: Data] = ["composite.png": preview.png]
         if doc.base != nil, let original = canvasStore.baseImageData(doc) {
@@ -203,7 +203,7 @@ final class AppModel {
             exportScale: preview.scale, replyTo: doc.replyTo, project: project, base: doc.base,
             shapes: shapes.isEmpty ? nil : shapes, inkRegions: Renderer.inkRegions(drawing),
             frames: doc.frames.isEmpty ? nil : doc.frames, selectedFrameId: frameId,
-            intent: doc.intent, voiceNote: voiceNote, files: files.mapValues(sha256Hex))
+            intent: doc.intent, files: files.mapValues(sha256Hex))
         do {
             try await link.commit(manifest, files: files)
             var updated = doc

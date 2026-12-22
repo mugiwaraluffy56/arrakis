@@ -127,7 +127,6 @@ public struct SketchTools: Sendable {
         }
         lines.append("Snapshot \(m.snapshotId) committed \(ArrakisJSON.formatDate(m.createdAt))")
         if let note = m.note, !note.isEmpty { lines.append("User note: \(note)") }
-        if let voice = m.voiceNote, !voice.isEmpty { lines.append("Voice note (transcribed): \(voice)") }
         if let p = m.project { lines.append("Project: \(p)") }
         if let r = m.replyTo { lines.append("Replies to image \(r) that was sent to the iPad.") }
         lines.append("Canvas: \(fmt(m.canvas.width))×\(fmt(m.canvas.height)) pt. composite.png covers \(rect(m.exportRect)) at \(fmt(m.exportScale)) px/pt.")

@@ -15,7 +15,7 @@ Each slice ships end-to-end behavior, failure handling and tests, building on th
 | F08 | P1 | Browser capture helper and DOM anchors | #9 |
 | F09 | P1 | Mac menu bar send / capture | #10 |
 | F10 | P1 | Multi-project routing | #11 |
-| F11 | P2 | Motion storyboard and voice note | #12 |
+| F11 | P2 | Motion storyboard | #12 |
 
 ---
 
@@ -96,12 +96,13 @@ Each slice ships end-to-end behavior, failure handling and tests, building on th
 - **Experience:** project picker in the Done bar.
 - **Acceptance:** two agents in two repos each receive only their own project's sketches.
 
-### F11 — Motion storyboard and voice note (P2)
+### F11 — Motion storyboard (P2)
 
-- **Feature:** ordered frames with durations/easing; optional push-to-talk note transcribed on device.
-- **Behavior:** contact sheet + timing JSON returned by `get_sketch`; microphone permission only on use.
-- **Experience:** draw states of an interaction and describe it by voice.
-- **Acceptance:** four-state dropdown storyboard implemented correctly by the agent; works with voice disabled.
+- **Feature:** ordered frames with durations/easing.
+- **Behavior:** contact sheet + timing JSON returned by `get_sketch`.
+- **Experience:** draw the states of an interaction; typed note describes it.
+- **Acceptance:** four-state dropdown storyboard implemented correctly by the agent.
+- Voice notes were dropped by product decision (2026-12-23); typed notes cover it.
 
 ## Removed from v1.0
 

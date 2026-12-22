@@ -44,7 +44,6 @@ Created on the iPad when the user taps Done and confirms the preview; immutable 
   "snapshotId": "uuid",
   "createdAt": "2026-12-22T18:00:00.250Z",
   "note": "move the save button to the top right",
-  "voiceNote": "and make it blue",
   "canvas": { "width": 1360, "height": 880 },
   "exportRect": { "x": 0, "y": 0, "width": 1360, "height": 880 },
   "exportScale": 2,

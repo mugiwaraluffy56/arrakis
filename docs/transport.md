@@ -12,7 +12,7 @@ Implemented in `Sources/ArrakisProtocol` (framing, messages, pairing payload) an
 6. **Unpair…** on the Mac rotates the key and host ID, restarts the listener and drops the connection; the iPad must scan a new code. **Forget this Mac** on the iPad deletes its copy.
 7. The iPad tries Bonjour first and falls back to the `host:port` from the code. No cloud relay, no port forwarding. The Mac listens on port 52790 when free, else any port (the QR always carries the bound port).
 
-Info.plist keys: `NSLocalNetworkUsageDescription`, `NSBonjourServices` (both apps), `NSCameraUsageDescription`, `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription` (iPad).
+Info.plist keys: `NSLocalNetworkUsageDescription`, `NSBonjourServices` (both apps), `NSCameraUsageDescription` (iPad).
 
 ## Framing
 

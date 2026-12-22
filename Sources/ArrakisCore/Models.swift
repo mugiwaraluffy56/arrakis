@@ -218,7 +218,6 @@ public struct SnapshotManifest: Codable, Sendable, Hashable, Identifiable {
     public var selectedFrameId: String?
     /// "layout" (default) or "storyboard" (F11).
     public var intent: String?
-    public var voiceNote: String?
     /// File name → SHA-256 hex. `composite.png` is always present.
     public var files: [String: String]
 
@@ -228,13 +227,13 @@ public struct SnapshotManifest: Codable, Sendable, Hashable, Identifiable {
                 canvas: CanvasSize, exportRect: Rect, exportScale: Double, replyTo: String? = nil,
                 project: String? = nil, base: BaseImageInfo? = nil, shapes: [Shape]? = nil,
                 inkRegions: [Rect]? = nil, frames: [FrameInfo]? = nil, selectedFrameId: String? = nil,
-                intent: String? = nil, voiceNote: String? = nil, files: [String: String]) {
+                intent: String? = nil, files: [String: String]) {
         self.schema = manifestSchemaVersion
         self.snapshotId = snapshotId; self.createdAt = createdAt; self.note = note; self.canvas = canvas
         self.exportRect = exportRect; self.exportScale = exportScale; self.replyTo = replyTo
         self.project = project; self.base = base; self.shapes = shapes; self.inkRegions = inkRegions
         self.frames = frames; self.selectedFrameId = selectedFrameId; self.intent = intent
-        self.voiceNote = voiceNote; self.files = files
+        self.files = files
     }
 
     /// Canvas point → composite pixel.

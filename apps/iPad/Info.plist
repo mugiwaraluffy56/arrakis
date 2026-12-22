@@ -30,10 +30,6 @@
 	<string>Arrakis uses the camera only to scan the pairing code shown on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Arrakis connects to your paired Mac on the local network to send sketches and receive screenshots.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Arrakis records a voice note only while you hold the talk button.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Arrakis transcribes your voice note on this iPad so you can attach it to a sketch.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>

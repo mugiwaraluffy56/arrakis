@@ -30,7 +30,7 @@ Start each agent's MCP server with `--project <tag>`. Tags are announced to the 
 
 ### E. Motion storyboard
 
-**+ → New storyboard** creates numbered frames (states) with durations and easing, editable in the frames sheet. Done sends one contact sheet plus timing; the agent can zoom into a step with `frame_id`. Any sketch can carry a push-to-talk voice note, transcribed on device and editable before sending.
+**+ → New storyboard** creates numbered frames (states) with durations and easing, editable in the frames sheet. Done sends one contact sheet plus timing; the agent can zoom into a step with `frame_id`.
 
 ## iPad information architecture
 

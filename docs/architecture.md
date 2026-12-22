@@ -62,7 +62,7 @@ Sources/
   ArrakisMCP/                 MCP tool implementations
 mcp/arrakis-mcp/              stdio executable
 apps/macOS/Arrakis/           menu bar app (SwiftUI, ScreenCaptureKit)
-apps/iPad/Arrakis/            iPad app (SwiftUI + PencilKit, VisionKit, Speech)
+apps/iPad/Arrakis/            iPad app (SwiftUI + PencilKit, VisionKit)
 integrations/playwright/      capture.mjs helper (F08)
 Tests/                        Swift Testing suites (core, protocol, link over real TLS, MCP)
 scripts/install.sh            build + install Mac app and MCP server

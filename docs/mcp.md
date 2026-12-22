@@ -32,7 +32,7 @@ User annotates, taps Done, types "check it out" ─▶ agent calls get_sketch ag
 Returns:
 - `image` content: `composite.png` (cropped to `region` if given)
 - `image` content: `original.png` when `include_original` and a base image exists
-- `text` content: note, voice note, `snapshotId`, `createdAt`, `replyTo`, canvas and export geometry, absolute path of `composite.png` (and `original.png`), base capture metadata with a staleness warning, exact shapes and measurements, frames / storyboard timing, DOM element candidates for each annotation mark (F08), whether it was already read, and the agent guidance below
+- `text` content: note, `snapshotId`, `createdAt`, `replyTo`, canvas and export geometry, absolute path of `composite.png` (and `original.png`), base capture metadata with a staleness warning, exact shapes and measurements, frames / storyboard timing, DOM element candidates for each annotation mark (F08), whether it was already read, and the agent guidance below
 
 If no snapshot exists, returns a text result saying so. If the newest snapshot was already read, it still returns it and says "no new sketch since <time>" so the agent can tell the user.
 

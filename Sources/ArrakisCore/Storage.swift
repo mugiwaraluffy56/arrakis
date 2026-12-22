@@ -65,7 +65,7 @@ public struct SnapshotStore: Sendable {
             guard isAllowedPayloadName(name) else { throw ArrakisError.conflict("file name not allowed: \(name)") }
             guard hash.count == 64, hash.allSatisfy(\.isHexDigit) else { throw ArrakisError.conflict("bad hash for \(name)") }
         }
-        if (m.note?.count ?? 0) > Self.maxNoteLength || (m.voiceNote?.count ?? 0) > Self.maxNoteLength {
+        if (m.note?.count ?? 0) > Self.maxNoteLength {
             throw ArrakisError.tooLarge("note exceeds \(Self.maxNoteLength) characters")
         }
         guard m.exportScale > 0, m.exportRect.width > 0, m.exportRect.height > 0 else {

@@ -229,7 +229,6 @@ struct HistoryDetail: View {
                 }
                 FullImage(url: try? app.link.store.snapshotFileURL(item.id, name: showOriginal ? "original.png" : "composite.png"))
                 if let note = item.manifest.note { Text(note) }
-                if let voice = item.manifest.voiceNote { Text("Voice: \(voice)").foregroundStyle(.secondary) }
                 if let next = nextAgentImage {
                     Text("Agent's next image").font(.headline)
                     FullImage(url: try? app.link.store.inboxImageURL(next))
