@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["web/**", "**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Swift tests
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift --version
+      - run: swift test
+
+  apps:
+    name: Build iPad and Mac apps
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Mac app
+        run: >
+          xcodebuild -project Arrakis.xcodeproj -scheme ArrakisMac -configuration Debug
+          -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: iPad app
+        run: >
+          xcodebuild -project Arrakis.xcodeproj -scheme ArrakisPad -configuration Debug
+          -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
