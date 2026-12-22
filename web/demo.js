@@ -1,60 +1,122 @@
-// Landing demo: switch the iPad mock between the three steps of one Arrakis loop.
+// Hero canvas: draw with a mouse and your strokes are grouped into numbered marks,
+// like the app does (strokes drawn close together in time and space form one mark).
 (() => {
-  const app = document.querySelector(".app");
-  const tabs = [...document.querySelectorAll(".seg [role=tab]")];
-  const caption = document.getElementById("caption");
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("ink");
+  const status = document.getElementById("status");
+  const bar = status.parentElement;
+  const GAP_MS = 1500;   // a pause longer than this starts a new mark
+  const NEAR_PX = 220;   // a stroke starting farther than this from the mark starts a new one
+  const READ_MS = 1600;  // the "agent" reads after you stop for this long
+  const FIRST = 3;       // marks 1 and 2 are already on the canvas
 
-  const stages = [
-    {
-      file: "Happy Mac", state: "Live on your Mac", note: "Keep the little stars",
-      caption: "You draw and leave a note. Your agent reads the canvas with each mark numbered.",
-      label: "Arrakis on iPad: a hand-drawn computer, its marks numbered 1 and 2, with a note asking for pixel art",
-    },
-    {
-      file: "Happy Mac.png", state: "From your agent", note: "Add a note",
-      caption: "The agent sends a screenshot of what it built. It opens on the iPad as a new canvas.",
-      label: "Arrakis on iPad: the pixel-art build the agent sent back, opened as a new canvas",
-    },
-    {
-      file: "Happy Mac.png", state: "Live on your Mac", note: "Add a note",
-      caption: "You mark up the result. The agent circles what it thinks you mean, in blue.",
-      label: "Arrakis on iPad: a handwritten note asking for a bigger smile, and the agent's blue circle asking which one",
-    },
-  ];
+  let marks = [];
+  let stroke = null;
+  let lastEnd = 0;
+  let readTimer = 0;
+  let unread = [];
 
-  let current = 0;
+  const canDraw = matchMedia("(hover: hover) and (pointer: fine)");
 
-  function show(index) {
-    current = index;
-    const s = stages[index];
-    document.getElementById("file").textContent = s.file;
-    document.getElementById("state").textContent = s.state;
-    document.getElementById("note").textContent = s.note;
-    caption.textContent = s.caption;
-    caption.setAttribute("aria-labelledby", tabs[index].id);
-    app.dataset.stage = index;
-    app.setAttribute("aria-label", s.label);
-    tabs.forEach((tab, i) => {
-      tab.setAttribute("aria-selected", i === index);
-      tab.tabIndex = i === index ? 0 : -1;
-    });
+  function point(e) {
+    const r = svg.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
   }
 
-  tabs.forEach((tab, i) => {
-    tab.addEventListener("click", () => show(i));
-    tab.addEventListener("keydown", (e) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (!step) return;
-      e.preventDefault();
-      const next = (current + step + tabs.length) % tabs.length;
-      show(next);
-      tabs[next].focus();
-    });
+  function pathData(pts) {
+    if (pts.length < 2) return `M${pts[0][0]} ${pts[0][1]}l0.01 0`;
+    let d = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x, y] = pts[i];
+      const [nx, ny] = pts[i + 1];
+      d += `Q${x} ${y} ${(x + nx) / 2} ${(y + ny) / 2}`;
+    }
+    const [lx, ly] = pts[pts.length - 1];
+    return d + `L${lx} ${ly}`;
+  }
+
+  function distanceToBox(b, [x, y]) {
+    const dx = Math.max(b.x0 - x, 0, x - b.x1);
+    const dy = Math.max(b.y0 - y, 0, y - b.y1);
+    return Math.hypot(dx, dy);
+  }
+
+  function placeBadge(mark) {
+    mark.badge.setAttribute("transform", `translate(${mark.box.x0 - 16} ${mark.box.y0 - 16})`);
+  }
+
+  function newMark(p) {
+    const n = FIRST + marks.length;
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "mark-badge");
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("r", "13");
+    const t = document.createElementNS(NS, "text");
+    t.textContent = n;
+    g.append(c, t);
+    const mark = { n, badge: g, box: { x0: p[0], y0: p[1], x1: p[0], y1: p[1] } };
+    marks.push(mark);
+    return mark;
+  }
+
+  svg.addEventListener("pointerdown", (e) => {
+    if (!canDraw.matches || e.button !== 0) return;
+    e.preventDefault();
+    svg.setPointerCapture(e.pointerId);
+    const p = point(e);
+    let mark = marks[marks.length - 1];
+    if (!mark || e.timeStamp - lastEnd > GAP_MS || distanceToBox(mark.box, p) > NEAR_PX) mark = newMark(p);
+    const path = document.createElementNS(NS, "path");
+    svg.insertBefore(path, svg.firstChild);
+    stroke = { path, pts: [p], mark };
+    path.setAttribute("d", pathData(stroke.pts));
+    clearTimeout(readTimer);
   });
 
-  show(0);
+  svg.addEventListener("pointermove", (e) => {
+    if (!stroke) return;
+    const p = point(e);
+    const last = stroke.pts[stroke.pts.length - 1];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 2) return;
+    stroke.pts.push(p);
+    stroke.path.setAttribute("d", pathData(stroke.pts));
+  });
 
-  document.querySelectorAll(".copy-btn").forEach((button) => {
+  function endStroke(e) {
+    if (!stroke) return;
+    const { mark, pts } = stroke;
+    for (const [x, y] of pts) {
+      mark.box.x0 = Math.min(mark.box.x0, x); mark.box.y0 = Math.min(mark.box.y0, y);
+      mark.box.x1 = Math.max(mark.box.x1, x); mark.box.y1 = Math.max(mark.box.y1, y);
+    }
+    if (!mark.badge.isConnected) svg.append(mark.badge);
+    placeBadge(mark);
+    if (!unread.includes(mark.n)) unread.push(mark.n);
+    stroke = null;
+    lastEnd = e.timeStamp;
+    readTimer = setTimeout(read, READ_MS);
+  }
+  svg.addEventListener("pointerup", endStroke);
+  svg.addEventListener("pointercancel", endStroke);
+
+  function read() {
+    if (!unread.length) return;
+    const list = unread.length === 1 ? `mark ${unread[0]}` : `marks ${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}`;
+    status.textContent = `Your agent read ${list}`;
+    bar.classList.add("read");
+    unread = [];
+  }
+
+  document.getElementById("clear").addEventListener("click", () => {
+    clearTimeout(readTimer);
+    svg.replaceChildren();
+    marks = [];
+    unread = [];
+    status.textContent = "Live on your Mac";
+    bar.classList.remove("read");
+  });
+
+  document.querySelectorAll(".copy").forEach((button) => {
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(button.dataset.copy);
