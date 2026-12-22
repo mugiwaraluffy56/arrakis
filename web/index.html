@@ -105,83 +105,59 @@
 
 <section class="how frame" id="how" aria-labelledby="how-title">
   <h2 id="how-title">From ink to build, and back</h2>
-  <div class="walk">
-    <div class="compare" style="--cut:50%">
-      <img src="build.webp" alt="The agent's pixel-art build of the computer" width="1254" height="1254" loading="lazy">
-      <img class="before" src="sketch.webp" alt="The hand-drawn computer it started from" width="1254" height="1254" loading="lazy">
-      <span class="tag tag-l" aria-hidden="true">your sketch</span>
-      <span class="tag tag-r" aria-hidden="true">what it built</span>
-      <div class="line" aria-hidden="true"><span><svg viewBox="0 0 24 24"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></svg></span></div>
-      <input type="range" min="0" max="100" value="50" aria-label="Compare sketch and build" aria-valuetext="50% sketch">
-    </div>
-    <ol class="steps">
-      <li>
-        <h3>Draw on the iPad</h3>
-        <p>Every canvas streams to your Mac while you draw. There is no export step and no upload button.</p>
-      </li>
-      <li>
-        <h3>Ask your agent <code>get_sketch</code></h3>
-        <p>Say “implement my sketch.” It gets the canvas cropped to your ink, each mark numbered in the order you drew it, so “this one and this one” means something.</p>
-      </li>
-      <li>
-        <h3>Mark up the result <code>send_to_ipad</code></h3>
-        <p>The agent sends a screenshot of what it built. It opens on the iPad as a new canvas, ready for your next round of ink.</p>
-      </li>
-      <li>
-        <h3>Point at things together <code>draw_on_canvas</code></h3>
-        <p>When it needs to ask, the agent circles and labels things in blue on its own layer. Hide it or clear it with one tap.</p>
-      </li>
-    </ol>
+  <div class="compare" style="--cut:50%">
+    <div class="pane"><img src="build.webp" alt="The agent's pixel-art build of the computer" width="1254" height="1254" loading="lazy"></div>
+    <div class="pane before"><img src="sketch.webp" alt="The hand-drawn computer it started from" width="1254" height="1254" loading="lazy"></div>
+    <span class="tag tag-l" aria-hidden="true">your sketch</span>
+    <span class="tag tag-r" aria-hidden="true">what it built</span>
+    <div class="line" aria-hidden="true"><span><svg viewBox="0 0 24 24"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></svg></span></div>
+    <input type="range" min="0" max="100" value="50" aria-label="Compare sketch and build" aria-valuetext="50% sketch">
   </div>
+  <ol class="steps">
+    <li><h3>Draw</h3><p>The canvas streams to your Mac as you draw.</p></li>
+    <li><h3>Ask</h3><p>Your agent reads it, marks numbered in drawing order.</p><code>get_sketch</code></li>
+    <li><h3>Review</h3><p>It sends back a screenshot to mark up.</p><code>send_to_ipad</code></li>
+    <li><h3>Point</h3><p>It circles things in blue to ask you.</p><code class="blue">draw_on_canvas</code></li>
+  </ol>
 </section>
 
 <section class="install frame" id="install" aria-labelledby="install-title">
-  <div class="side">
-    <h2 id="install-title">Get Arrakis</h2>
-    <p>Builds from source with Xcode in a few minutes. A free Apple ID is enough to put it on your own iPad.</p>
-    <p>iPad and Mac talk directly over your Wi‑Fi, encrypted with a key you share by scanning a QR code. No account, no cloud.</p>
-  </div>
-  <ol class="setup">
-    <li>
-      <h3>Install the Mac app and the MCP server</h3>
-      <p>Needs Xcode and XcodeGen (<code>brew install xcodegen</code>). The flags register Arrakis with Claude Code and Codex.</p>
-      <div class="code"><pre><code>git clone https://github.com/mugiwaraluffy56/arrakis
+  <h2 id="install-title">Get Arrakis</h2>
+  <p class="lede">Free and open source. Builds with Xcode and XcodeGen; a free Apple ID is enough for your own iPad.</p>
+  <div class="term">
+    <div class="term-bar"><i></i><i></i><i></i><span>Terminal on your Mac</span><button type="button" class="copy-btn" data-copy="git clone https://github.com/mugiwaraluffy56/arrakis&#10;cd arrakis&#10;scripts/install.sh --claude --codex&#10;scripts/install-ipad.sh YOUR_TEAM_ID">Copy</button></div>
+<pre><code><span class="c"># Mac app and MCP server, registered with Claude Code and Codex</span>
+git clone https://github.com/mugiwaraluffy56/arrakis
 cd arrakis
-scripts/install.sh --claude --codex</code></pre><button type="button" class="copy-btn" data-copy="git clone https://github.com/mugiwaraluffy56/arrakis&#10;cd arrakis&#10;scripts/install.sh --claude --codex">Copy</button></div>
-    </li>
-    <li>
-      <h3>Put the app on your iPad</h3>
-      <p>Plug the iPad in and run this with your team ID from Xcode → Settings → Accounts. A free personal team works; run it again every 7 days to renew.</p>
-      <div class="code"><pre><code>scripts/install-ipad.sh YOUR_TEAM_ID</code></pre><button type="button" class="copy-btn" data-copy="scripts/install-ipad.sh YOUR_TEAM_ID">Copy</button></div>
-    </li>
-    <li>
-      <h3>Pair them</h3>
-      <p>On the Mac, open Arrakis and choose <strong>Pair iPad…</strong> On the iPad, open Settings → <strong>Scan pairing code</strong>.</p>
-    </li>
-    <li>
-      <h3>Ask your agent</h3>
-      <p>Draw something, then tell Claude Code or Codex <span class="hand">“look at my sketch”</span></p>
-    </li>
+scripts/install.sh --claude --codex
+
+<span class="c"># iPad app, with your team ID from Xcode → Settings → Accounts</span>
+scripts/install-ipad.sh YOUR_TEAM_ID</code></pre>
+  </div>
+  <ol class="then">
+    <li><h3>Pair</h3><p>Mac menu bar → <strong>Pair iPad…</strong>, then scan the code from the iPad’s Settings.</p></li>
+    <li><h3>Ask</h3><p>Draw something and tell your agent <span class="hand">“look at my sketch”</span></p></li>
   </ol>
 </section>
 
 <section class="faq frame" id="faq" aria-labelledby="faq-title">
   <h2 id="faq-title">Questions</h2>
-  <div class="qs">
-    <details><summary>Do I need an Apple Pencil?</summary><p>No. Turn on finger drawing in Settings. With it off, a finger pans the canvas and only the Pencil draws.</p></details>
-    <details><summary>Does drawing start my agent?</summary><p>No. You decide when to prompt it. Arrakis only answers when the agent asks, and the Mac app shows you when a sketch has been read.</p></details>
-    <details><summary>Which agents work?</summary><p>Any MCP client. Claude Code and Codex are tested, including passing the images to the model. The tools are <code>get_sketch</code>, <code>wait_for_changes</code>, <code>send_to_ipad</code>, <code>draw_on_canvas</code> and <code>list_sketches</code>.</p></details>
-    <details><summary>Where do my sketches go?</summary><p>To your Mac, in <code>~/Library/Application Support/Arrakis</code>, over your local network. Nothing is uploaded anywhere else.</p></details>
-    <details><summary>Can I draw while my Mac is offline?</summary><p>Yes. The iPad keeps everything locally and catches the Mac up when it reconnects.</p></details>
-    <details><summary>Is it on the App Store?</summary><p>Not yet. Today you build it from source with the scripts above.</p></details>
-  </div>
+  <dl class="qs">
+    <div><dt>Do I need an Apple Pencil?</dt><dd>No. Turn on finger drawing in Settings.</dd></div>
+    <div><dt>Does drawing start my agent?</dt><dd>No. It only reads when you ask it to.</dd></div>
+    <div><dt>Where do my sketches go?</dt><dd>Only to your Mac, over your Wi‑Fi, encrypted. No account, no cloud.</dd></div>
+    <div><dt>Which agents work?</dt><dd>Any MCP client. Claude Code and Codex are tested.</dd></div>
+  </dl>
 </section>
 </main>
 
 <footer class="foot frame">
-  <a class="brand" href="#main"><svg aria-hidden="true"><use href="#mark"/></svg>Arrakis</a>
-  <span class="hand">made for people who think with a pen</span>
-  <a href="https://github.com/mugiwaraluffy56/arrakis">Source on GitHub</a>
+  <p class="sign">made for people who think with a pen</p>
+  <div class="foot-row">
+    <a class="brand" href="#main"><svg aria-hidden="true"><use href="#mark"/></svg>Arrakis</a>
+    <span>MIT licensed</span>
+    <a href="https://github.com/mugiwaraluffy56/arrakis">Source on GitHub</a>
+  </div>
 </footer>
 <script src="demo.js"></script>
 </body>
