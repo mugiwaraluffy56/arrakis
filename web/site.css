@@ -42,7 +42,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .hint { transition: none; } }
 body {
   margin: 0;
   background: var(--paper);
@@ -121,7 +121,7 @@ p { margin: 0; }
 .term-bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid rgb(255 255 255 / 0.08); font-size: 0.78rem; color: var(--term-dim); }
 .term-bar i { width: 9px; height: 9px; border-radius: 50%; background: rgb(255 255 255 / 0.16); }
 .term-bar span { margin-left: 8px; }
-.term pre { margin: 0; padding: 12px 16px 14px; height: 168px; overflow: auto; font: 0.78rem/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; scrollbar-width: thin; }
+.term pre { margin: 0; padding: 12px 16px 14px; height: 236px; overflow: auto; font: 0.78rem/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; scrollbar-width: thin; }
 .term .you { color: var(--term-ink); font-weight: 700; }
 .term .call { color: #9cb8ff; }
 .term .dim { color: var(--term-dim); }
