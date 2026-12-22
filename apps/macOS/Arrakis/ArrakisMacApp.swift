@@ -27,7 +27,7 @@ struct ArrakisMacApp: App {
         MenuBarExtra {
             MenuContent(controller: controller)
         } label: {
-            Image(systemName: controller.state.connectedDevice == nil ? "pencil.and.scribble" : "ipad.and.arrow.forward")
+            Image(controller.state.connectedDevice == nil ? "MenuBarIconIdle" : "MenuBarIcon")
                 .accessibilityLabel(controller.state.connectedDevice == nil ? "Arrakis, iPad not connected" : "Arrakis, iPad connected")
         }
         .menuBarExtraStyle(.window)
