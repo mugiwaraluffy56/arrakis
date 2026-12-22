@@ -47,6 +47,26 @@ swift-format, warnings as errors where practical, strict concurrency, unit/integ
 - **Stage 4:** F07–F10 as daily use demands.
 - **Stage 5:** F11 if justified.
 
+## Device run — 2026-12-23
+
+Hardware: iPad Air 11-inch (M3), iPadOS 27.1, Apple Pencil; MacBook Pro (notched display), macOS 26.6.2. Free Personal Team signing. Agents: Claude Code 2.1.353, Codex CLI 0.179.0, both registered against the installed `arrakis-mcp`.
+
+| Check | Result |
+|---|---|
+| Install + launch signed iPad app (`scripts/install-ipad.sh`) | Pass (after trusting the developer profile) |
+| Pairing by QR, Bonjour discovery, `status.json` shows `ipadConnected` | Pass |
+| Agent → iPad: Claude Code `send_to_ipad` queued while unpaired; delivered after pairing, acked, moved to `sent/` | Pass |
+| Inbox image opens as review canvas, Pencil ink, Done → preview → Send → "On Mac" | Pass after fix `f746cff` (viewport fit ran before layout; canvas opened at 135 pt) |
+| Claude Code `get_sketch`: described the base image and the red loop's position | Pass |
+| Codex `get_sketch`: same description | Pass |
+| Read receipt relayed, iPad shows "Seen by agent" | Pass |
+| Rotation with an open canvas keeps ink aligned | Pass |
+| Wi-Fi off → "Saved on iPad"; Wi-Fi on → "On Mac" within seconds | Pass |
+
+Found on device and fixed: menu bar item hidden behind the notch (added an Arrakis window with the same controls, `f746cff`); ad-hoc signing re-prompted for Keychain access on every rebuild (`install.sh` now signs with the Apple Development identity).
+
+Not yet exercised on device: visual tools and measurements (F07), Playwright DOM anchors against a real app (F08), Mac window capture (F09), two-repo project routing (F10), storyboard (F11). These are covered by automated tests only. Performance has not been measured on hardware.
+
 ## Agent implementation brief
 
 > Implement only the current slice. Read docs/ and inspect existing code first. Native Apple UX, local-first, pull-only MCP. Smallest complete vertical change with behavior, validation, persistence, failure states, tests and docs. Do not add a web frontend, start or wake agents, or claim untested capability. Verify on device when the slice touches canvas or network. Summarize changed files, tests run, limitations and next slice. If an Apple API or MCP behavior differs from these docs, check official docs and the installed version, update decisions.md, and use the supported alternative.
