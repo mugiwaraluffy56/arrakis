@@ -63,9 +63,13 @@ Hardware: iPad Air 11-inch (M3), iPadOS 27.1, Apple Pencil; MacBook Pro (notched
 | Rotation with an open canvas keeps ink aligned | Pass |
 | Wi-Fi off → "Saved on iPad"; Wi-Fi on → "On Mac" within seconds | Pass |
 
-Found on device and fixed: menu bar item hidden behind the notch (added an Arrakis window with the same controls, `f746cff`); ad-hoc signing re-prompted for Keychain access on every rebuild (`install.sh` now signs with the Apple Development identity).
+| Live canvas: strokes reach `live/` within seconds with no Done; Claude Code `get_sketch` reports "LIVE canvas" | Pass (`8a0c02a`) |
+| Agent image opens on screen by itself on arrival | Pass |
+| F08: Playwright full-page capture → iPad → ink circle on Save → `get_sketch` names `[data-testid="save"]` "Save", not Cancel | Pass |
 
-Not yet exercised on device: visual tools and measurements (F07), Playwright DOM anchors against a real app (F08), Mac window capture (F09), two-repo project routing (F10), storyboard (F11). These are covered by automated tests only. Performance has not been measured on hardware.
+Found on device and fixed: canvas paper hidden under PencilKit's opaque background and fit-to-view drifting down to 0.1 zoom (`a7a3351`); shape/measure/text/frame tools removed by product decision. Earlier: menu bar item hidden behind the notch (added an Arrakis window with the same controls, `f746cff`); ad-hoc signing re-prompted for Keychain access on every rebuild (`install.sh` now signs with the Apple Development identity).
+
+Not yet exercised on device: Mac window capture (F09), two-repo project routing (F10), storyboard (F11). F07 was dropped. These are covered by automated tests only. Performance has not been measured on hardware.
 
 ## Agent implementation brief
 
