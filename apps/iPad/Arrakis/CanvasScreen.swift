@@ -36,17 +36,24 @@ struct CanvasScreen: View {
     @State private var lastLivePush = Date.distantPast
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
+    /// Content moved by growth while opening; the agent's marks are moved to match once the view appears.
+    @State private var openShift: (dx: Double, dy: Double)?
     let actions: RootActions
 
     init(doc: CanvasDocument, store: CanvasStore, actions: RootActions) {
         var doc = doc
+        var openShift: (dx: Double, dy: Double)?
         // Canvases made before the infinite canvas (or with content near an edge) get room on every side.
         var drawing = store.loadDrawing(doc.id)
         if let g = doc.growth(inkBounds: drawing.strokes.isEmpty ? nil : drawing.bounds) {
             doc.shift(dx: g.dx, dy: g.dy)
             doc.size = g.size
-            if g.dx != 0 || g.dy != 0 { drawing = drawing.transformed(using: CGAffineTransform(translationX: g.dx, y: g.dy)) }
+            if g.dx != 0 || g.dy != 0 {
+                drawing = drawing.transformed(using: CGAffineTransform(translationX: g.dx, y: g.dy))
+                openShift = (g.dx, g.dy)
+            }
         }
+        _openShift = State(initialValue: openShift)
         _doc = State(initialValue: doc)
         _drawing = State(initialValue: drawing)
         _baseImage = State(initialValue: store.baseImageData(doc).flatMap(UIImage.init(data:)))
@@ -57,7 +64,9 @@ struct CanvasScreen: View {
         // No top bar: the canvas runs edge to edge and every control floats.
         ZStack {
             CanvasHostView(doc: $doc, initialDrawing: drawing, baseImage: baseImage, fingerDrawing: fingerDrawing,
-                           onDrawingChanged: drawingChanged, controller: controller, colorScheme: colorScheme)
+                           onDrawingChanged: drawingChanged, controller: controller,
+                           agentLayer: app.hiddenAgentLayers.contains(doc.id) ? nil : app.agentLayer(doc.id),
+                           colorScheme: colorScheme)
                 .ignoresSafeArea()
             overlays
         }
@@ -76,6 +85,18 @@ struct CanvasScreen: View {
         .onChange(of: doc.liveContent) { _, _ in scheduleLive() }
         .onChange(of: doc.offset) { _, _ in scheduleLive() } // the agent's "viewport" view follows panning and zoom
         .onChange(of: app.status(of: doc.lastSnapshotId)) { _, s in if let s { show(statusText(s)) } }
+        .onChange(of: app.sync.agentLayers[doc.id]?.layerId) { _, _ in
+            // New marks from the agent: make sure they are visible.
+            guard app.agentLayer(doc.id) != nil else { return }
+            app.hiddenAgentLayers.remove(doc.id)
+            show("Your agent marked this canvas")
+        }
+        .task {
+            if let s = openShift {
+                openShift = nil
+                await app.shiftAgentLayer(doc.id, dx: s.dx, dy: s.dy)
+            }
+        }
         .task { app.pushLive(doc, drawing: drawing, viewport: controller.visibleRect()) } // the open canvas is what the agent sees
         .onDisappear { flushSave() }
         .sheet(isPresented: $showDone) {
@@ -182,6 +203,16 @@ struct CanvasScreen: View {
             }
             .padding(.leading, 20)
 
+            if let layer = app.agentLayer(doc.id) {
+                VStack {
+                    agentCard(layer)
+                    Spacer()
+                }
+                .padding(.top, 16)
+                .padding(.horizontal, 160) // hugs short messages, wraps long ones clear of the corners
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             VStack(spacing: 12) {
                 Spacer()
                 if let toast {
@@ -207,6 +238,28 @@ struct CanvasScreen: View {
             .animation(.easeOut(duration: 0.2), value: toast)
         }
         .background(shortcuts)
+    }
+
+    /// The agent's marks on this canvas: what it said, show/hide, remove.
+    private func agentCard(_ layer: AgentLayer) -> some View {
+        let hidden = app.hiddenAgentLayers.contains(doc.id)
+        return HStack(spacing: 8) {
+            Circle().fill(Color(uiColor: AgentLayerView.agentColor)).frame(width: 8, height: 8).padding(.leading, 10)
+            Text(layer.message ?? "Agent marks · \(layer.marks.count)")
+                .font(Theme.font(13)).foregroundStyle(hidden ? Theme.secondaryInk : Theme.ink)
+                .lineLimit(2)
+            Button {
+                if hidden { app.hiddenAgentLayers.remove(doc.id) } else { app.hiddenAgentLayers.insert(doc.id) }
+            } label: { Image(systemName: hidden ? "eye.slash" : "eye") }
+                .buttonStyle(IconButtonStyle(size: 15))
+                .accessibilityLabel(hidden ? "Show agent marks" : "Hide agent marks")
+            Button { Task { await app.clearAgentLayer(doc.id) } } label: { Image(systemName: "xmark") }
+                .buttonStyle(IconButtonStyle(size: 15))
+                .accessibilityLabel("Remove agent marks")
+        }
+        .floatingCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Agent marks: \(layer.message ?? "\(layer.marks.count) marks")")
     }
 
     /// Keyboard shortcuts for actions that have no always-visible button.
@@ -292,7 +345,10 @@ struct CanvasScreen: View {
 
     private func drawingChanged(_ d: PKDrawing) {
         drawing = d
-        if let g = doc.growth(inkBounds: d.strokes.isEmpty ? nil : d.bounds) { controller.grow(dx: g.dx, dy: g.dy, to: g.size) }
+        if let g = doc.growth(inkBounds: d.strokes.isEmpty ? nil : d.bounds) {
+            controller.grow(dx: g.dx, dy: g.dy, to: g.size)
+            if g.dx != 0 || g.dy != 0 { Task { await app.shiftAgentLayer(doc.id, dx: g.dx, dy: g.dy) } }
+        }
         scheduleSave()
         scheduleLive()
     }

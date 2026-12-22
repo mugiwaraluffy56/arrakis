@@ -4,7 +4,7 @@ Draw on your iPad, and your coding agent sees it. Your agent can send screenshot
 
 - **iPad app**: native PencilKit canvas. What you draw streams live to your Mac; **Done** saves a version.
 - **Mac menu bar app**: pairs with the iPad over your local network (TLS with a key from a QR code) and stores sketches.
-- **`arrakis-mcp`**: an MCP server for Claude Code, Codex or any MCP client, with four tools: `get_sketch` (smart crops, numbered marks in drawing order, only-new-strokes view), `wait_for_changes`, `send_to_ipad` and `list_sketches`.
+- **`arrakis-mcp`**: an MCP server for Claude Code, Codex or any MCP client, with five tools: `get_sketch` (smart crops, numbered marks in drawing order, only-new-strokes view), `wait_for_changes`, `send_to_ipad`, `draw_on_canvas` (point at things on the user's canvas on a separate layer) and `list_sketches`.
 
 The agent is never woken or polled. You prompt it ("implement my sketch", "check it out") and it pulls the sketch.
 

@@ -123,4 +123,50 @@ import Testing
         #expect(try Self.images(r).count == 1)
         #expect(r.content.compactMap(\.textValue).joined().contains("Read receipt not recorded"))
     }
+
+    static func text(_ r: CallTool.Result) -> String {
+        r.content.compactMap { if case .text(let t, _, _) = $0 { return t }; return nil }.joined(separator: "\n")
+    }
+
+    @Test func drawOnCanvasTargetsTheOpenCanvasAndSupportsAddAndClear() throws {
+        let (storage, tools) = try setup()
+        #expect(throws: ToolError.self) {
+            try tools.drawOnCanvas(DrawOnCanvasArgs(marks: [AgentMark(kind: .text, from: [1, 1], text: "hi")]))
+        }
+        let canvasId = UUID().uuidString
+        _ = try Self.commitSparse(storage, strokes: [Self.stroke(10, 10, at: 0)], canvasId: canvasId)
+        let store = AgentLayerStore(storage: storage)
+
+        _ = try tools.drawOnCanvas(DrawOnCanvasArgs(marks: [AgentMark(kind: .ellipse, from: [0, 0], to: [50, 50])], message: "this"))
+        #expect(try store.load(canvasId)?.marks.count == 1)
+        #expect(try store.load(canvasId)?.message == "this")
+        let first = try #require(try store.load(canvasId)?.layerId)
+
+        let added = try tools.drawOnCanvas(DrawOnCanvasArgs(marks: [AgentMark(kind: .arrow, from: [100, 100], to: [50, 50])], mode: "add"))
+        #expect(Self.text(added).contains("2 mark(s)"))
+        let layer = try #require(try store.load(canvasId))
+        #expect(layer.marks.map(\.kind) == [.ellipse, .arrow] && layer.layerId != first)
+
+        _ = try tools.drawOnCanvas(DrawOnCanvasArgs(mode: "replace"
+            .replacingOccurrences(of: "replace", with: "clear")))
+        #expect(try store.load(canvasId)?.marks.isEmpty == true)
+
+        // get_sketch tells the agent which canvas it is and that its marks are not in the image.
+        _ = try tools.drawOnCanvas(DrawOnCanvasArgs(marks: [AgentMark(kind: .text, from: [5, 5], text: "ok")]))
+        let sketch = Self.text(try tools.getSketch(GetSketchArgs()))
+        #expect(sketch.contains("Canvas ID: \(canvasId)") && sketch.contains("Your annotations"))
+    }
+
+    @Test func drawOnCanvasRejectsBadMarks() throws {
+        let (_, tools) = try setup()
+        let id = UUID().uuidString
+        for bad in [AgentMark(kind: .rectangle, from: [0, 0]),                 // no `to`
+                    AgentMark(kind: .text, from: [0, 0], text: "  "),          // empty text
+                    AgentMark(kind: .line, from: [0, .infinity], to: [1, 1]),  // not finite
+                    AgentMark(kind: .line, from: [0, 0], to: [1, 1], color: "red")] {
+            #expect(throws: ToolError.self) { try tools.drawOnCanvas(DrawOnCanvasArgs(marks: [bad], canvas_id: id)) }
+        }
+        #expect(throws: ToolError.self) { try tools.drawOnCanvas(DrawOnCanvasArgs(marks: [], canvas_id: id)) }
+        #expect(throws: ToolError.self) { try tools.drawOnCanvas(DrawOnCanvasArgs(marks: nil, mode: "erase", canvas_id: id)) }
+    }
 }

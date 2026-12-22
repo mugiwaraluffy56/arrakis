@@ -21,6 +21,8 @@ public struct ArrakisStorage: Sendable {
     public var incoming: URL { root.appendingPathComponent("incoming", isDirectory: true) }
     /// Latest in-progress canvas streamed from the iPad while the user draws (live mode).
     public var live: URL { root.appendingPathComponent("live", isDirectory: true) }
+    /// Agent annotation layers, one per iPad canvas (`draw_on_canvas`).
+    public var annotations: URL { root.appendingPathComponent("annotations", isDirectory: true) }
     public var readsLog: URL { root.appendingPathComponent("reads.jsonl") }
     public var statusFile: URL { root.appendingPathComponent("status.json") }
     public var projectsFile: URL { root.appendingPathComponent("projects.json") }
@@ -29,7 +31,7 @@ public struct ArrakisStorage: Sendable {
     public func prepare() throws {
         let fm = FileManager.default
         try fm.ensureDirectory(root, permissions: 0o700)
-        for dir in [snapshots, outbox, sent, incoming, live] {
+        for dir in [snapshots, outbox, sent, incoming, live, annotations] {
             try fm.ensureDirectory(dir)
             AtomicFile.cleanLeftovers(in: dir)
         }

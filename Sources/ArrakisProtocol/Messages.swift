@@ -111,6 +111,8 @@ public enum Message: Sendable, Equatable {
     case imageAvailable(ImageAvailable)
     case imageFetch(ImageFetch)
     case imageAck(ImageAck)
+    /// Host → iPad: the agent's annotations for one canvas (replaces the previous layer for that canvas).
+    case agentLayer(AgentLayer)
     case ping
     case pong
     case error(ErrorMessage)
@@ -126,6 +128,7 @@ public enum Message: Sendable, Equatable {
         case .imageAvailable: "image.available"
         case .imageFetch: "image.fetch"
         case .imageAck: "image.ack"
+        case .agentLayer: "agent.layer"
         case .ping: "ping"
         case .pong: "pong"
         case .error: "error"
@@ -168,6 +171,7 @@ public enum Wire {
         case .imageAvailable(let p): try enc(p)
         case .imageFetch(let p): try enc(p)
         case .imageAck(let p): try enc(p)
+        case .agentLayer(let p): try enc(p)
         case .ping, .pong: try enc(Empty())
         case .error(let p): try enc(p)
         }
@@ -200,6 +204,7 @@ public enum Wire {
         case "image.available": .imageAvailable(try dec(ImageAvailable.self))
         case "image.fetch": .imageFetch(try dec(ImageFetch.self))
         case "image.ack": .imageAck(try dec(ImageAck.self))
+        case "agent.layer": .agentLayer(try dec(AgentLayer.self))
         case "ping": .ping
         case "pong": .pong
         case "error": .error(try dec(ErrorMessage.self))

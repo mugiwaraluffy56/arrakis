@@ -36,6 +36,15 @@ public struct SendToIPadArgs: Decodable, Sendable {
     public var project: String?
 }
 
+public struct DrawOnCanvasArgs: Decodable, Sendable {
+    public var marks: [AgentMark]?
+    public var message: String?
+    /// "replace" (default), "add" or "clear".
+    public var mode: String?
+    public var canvas_id: String?
+    public var project: String?
+}
+
 public struct ListSketchesArgs: Decodable, Sendable {
     public var limit: Int?
     public var project: String?
@@ -263,6 +272,16 @@ public struct SketchTools: Sendable {
         lines.append("Canvas: \(fmt(m.canvas.width))×\(fmt(m.canvas.height)) pt. composite.png covers \(rect(m.exportRect)) at \(fmt(m.exportScale)) px/pt.")
         if let region { lines.append("Image cropped to region \(rect(region)) (canvas points).") }
         if let v = m.viewport { lines.append("The user's iPad screen shows canvas \(rect(v)); view \"viewport\" returns just that.") }
+        if let canvasId = m.canvasId {
+            lines.append("Canvas ID: \(canvasId) (draw_on_canvas targets it).")
+            do {
+                if let layer = try AgentLayerStore(storage: storage).load(canvasId), !layer.marks.isEmpty {
+                    lines.append("Your annotations (draw_on_canvas, sent \(ArrakisJSON.formatDate(layer.createdAt))): \(layer.marks.count) mark(s) shown on the iPad on top of the user's ink. They are not in these images; the user can hide or clear them.")
+                }
+            } catch {
+                lines.append("Could not read your earlier annotations: \(error.localizedDescription)")
+            }
+        }
         lines.append("Composite file: \(dir.appendingPathComponent("composite.png").path)")
 
         if !marks.isEmpty {
@@ -429,6 +448,61 @@ public struct SketchTools: Sendable {
             """)])
     }
 
+    // MARK: draw_on_canvas
+
+    /// Puts the agent's marks on the user's canvas, in their own layer (never mixed into the user's ink or snapshots).
+    public func drawOnCanvas(_ args: DrawOnCanvasArgs) throws -> CallTool.Result {
+        let mode = args.mode ?? "replace"
+        guard ["replace", "add", "clear"].contains(mode) else { throw ToolError("mode must be replace, add or clear") }
+        let project = try resolveProject(args.project)
+        let canvasId: String
+        if let id = args.canvas_id {
+            guard isValidID(id) else { throw ToolError("canvas_id must be the Canvas ID that get_sketch reports") }
+            canvasId = id
+        } else {
+            // The canvas the user is on: newest live update or Done that says which canvas it came from.
+            let candidates = (SnapshotStore.live(storage).list(project: project) + SnapshotStore(storage: storage).list(project: project))
+                .sorted { $0.createdAt > $1.createdAt }
+            guard let id = candidates.first?.canvasId else {
+                throw ToolError("No iPad canvas to draw on yet. Ask the user to open a canvas in Arrakis on the iPad (an updated iPad app is needed), then call get_sketch and try again.")
+            }
+            canvasId = id
+        }
+        let store = AgentLayerStore(storage: storage)
+        let previous: AgentLayer?
+        do { previous = try store.load(canvasId) } catch { throw ToolError(error.localizedDescription) }
+        let incoming = args.marks ?? []
+        if mode != "clear", incoming.isEmpty { throw ToolError("marks is empty; use mode \"clear\" to remove your annotations") }
+        let marks: [AgentMark] = switch mode {
+        case "clear": []
+        case "add": (previous?.marks ?? []) + incoming
+        default: incoming
+        }
+        let message = args.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let layer = AgentLayer(canvasId: canvasId, createdAt: now(), message: message?.isEmpty == false ? message : nil, marks: marks)
+        do {
+            try store.save(layer)
+        } catch let e as ArrakisError {
+            throw ToolError("Annotations not sent: \(e.localizedDescription)")
+        } catch let e as CocoaError where e.code == .fileWriteNoPermission || e.code == .fileWriteUnknown {
+            throw ToolError("Cannot save annotations: Arrakis storage (\(storage.root.path)) is not writable from this environment (\(e.localizedDescription)).")
+        } catch {
+            throw ToolError("Cannot save annotations: \(error.localizedDescription)")
+        }
+        let status = HostStatus.read(storage)
+        let delivery: String = switch (status?.hostRunning, status?.ipadConnected) {
+        case (true, true): "The iPad is connected; they appear on the canvas within a few seconds."
+        case (true, _): "The iPad is not connected; they appear when the user opens Arrakis on the iPad."
+        default: "The Arrakis Mac app is not running; they are delivered once it starts."
+        }
+        let what = mode == "clear" ? "Cleared your annotations on canvas \(canvasId)."
+            : "Drew \(marks.count) mark(s) on canvas \(canvasId)\(mode == "add" ? " (\(incoming.count) added)" : "")."
+        return CallTool.Result(content: [.text("""
+            \(what) \(delivery)
+            They sit on their own layer above the user's ink: not part of get_sketch images, and the user can hide or clear them. Do not wait; end your reply.
+            """)])
+    }
+
     // MARK: list_sketches
 
     public func listSketches(_ args: ListSketchesArgs) throws -> CallTool.Result {
@@ -491,7 +565,9 @@ public enum ArrakisMCPServer {
     for the user to tell you they are done. Never poll or loop waiting for a sketch; if the user says they are \
     drawing for you right now, call wait_for_changes once. get_sketch numbers the user's marks in drawing order \
     and, on later calls, marks what is new since your last look; use view "changes" to see only new marks and \
-    view "viewport" for what is on their screen ("look at this").
+    view "viewport" for what is on their screen ("look at this"). \
+    To point at something on their canvas (circle a spot, arrow to it, a short label), call draw_on_canvas with \
+    canvas-point coordinates from get_sketch; your marks stay on a separate layer the user can hide or clear.
     """
 
     public static func make(tools: SketchTools, version: String) async -> Server {
@@ -549,6 +625,36 @@ public enum ArrakisMCPServer {
             ]),
             arguments: SendToIPadArgs.self
         ) { args, _ in try tools.sendToIPad(args) }
+
+        await server.addTool(Tool(
+            name: "draw_on_canvas",
+            description: "Draw on the user's iPad canvas on a separate agent layer above their ink: rectangles, ellipses, arrows, lines and text labels, in the canvas-point coordinates get_sketch reports. Use to point at things, answer \"where?\" or suggest placement. Not included in get_sketch images; the user can hide or clear them. Returns immediately.",
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "marks": ["type": "array", "maxItems": .int(AgentLayer.maxMarks), "items": [
+                        "type": "object",
+                        "properties": [
+                            "kind": ["type": "string", "enum": ["rectangle", "ellipse", "arrow", "line", "text"]],
+                            "from": ["type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2,
+                                     "description": "[x, y]. Corner (rectangle/ellipse), start (arrow/line) or top-left (text)."],
+                            "to": ["type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2,
+                                   "description": "[x, y]. Opposite corner, or end where the arrowhead goes. Not used for text."],
+                            "text": ["type": "string", "description": "Text of a text mark, or a short caption next to any other mark (max 500)."],
+                            "color": ["type": "string", "description": "#rrggbb. Default: the agent color."],
+                        ],
+                        "required": ["kind", "from"],
+                    ]],
+                    "message": ["type": "string", "description": "Short note shown with your marks on the iPad."],
+                    "mode": ["type": "string", "enum": ["replace", "add", "clear"],
+                             "description": "replace (default): these marks replace your previous ones on this canvas. add: keep previous marks. clear: remove all your marks (marks not needed)."],
+                    "canvas_id": ["type": "string", "description": "Canvas ID from get_sketch. Default: the canvas the user is on."],
+                    "project": ["type": "string", "description": "Project tag filter. Defaults to this server's --project."],
+                ],
+            ],
+            annotations: [.idempotent]),
+            arguments: DrawOnCanvasArgs.self
+        ) { args, _ in try tools.drawOnCanvas(args) }
 
         await server.addTool(Tool(
             name: "list_sketches",

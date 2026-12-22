@@ -57,7 +57,7 @@ import Testing
         let (_, tools) = try setup()
         let (client, server) = try await Self.connect(tools)
         let names = try await client.listTools().tools.map(\.name)
-        #expect(Set(names) == ["get_sketch", "send_to_ipad", "list_sketches", "wait_for_changes"])
+        #expect(Set(names) == ["get_sketch", "send_to_ipad", "list_sketches", "wait_for_changes", "draw_on_canvas"])
         await client.disconnect(); await server.stop()
     }
 

@@ -154,6 +154,42 @@ import ArrakisProtocol
         #expect(outbox.sentItems().map(\.imageId) == [queued.imageId])
     }
 
+    @Test func agentLayerReachesIPadAndAClearSurvivesReconnect() async throws {
+        let rig = try await Self.makeRig()
+        defer { Task { await rig.client.stop(); await rig.host.stop() } }
+        let canvasId = UUID().uuidString
+        let layer = AgentLayer(canvasId: canvasId, message: "here", marks: [
+            AgentMark(kind: .ellipse, from: [10, 10], to: [80, 60], text: "this one"),
+            AgentMark(kind: .arrow, from: [200, 200], to: [90, 70]),
+        ])
+        try AgentLayerStore(storage: rig.storage).save(layer)
+        await rig.client.setPairing(rig.pairing)
+        await rig.client.start()
+        try await Self.eventually("layer delivered") {
+            await rig.client.currentState().agentLayers[canvasId]?.layerId == layer.layerId
+        }
+        #expect(await rig.client.currentState().agentLayers[canvasId]?.marks.count == 2)
+        #expect(rig.client.store.agentLayers()[canvasId]?.message == "here")
+
+        // The user clears it; the host resends the same layer after a reconnect and it must stay cleared.
+        try await rig.client.clearAgentLayer(canvasId: canvasId)
+        await rig.client.stop()
+        await rig.client.start()
+        try await Self.eventually("reconnected") {
+            if case .connected = await rig.client.currentState().connection { return true }
+            return false
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(await rig.client.currentState().agentLayers[canvasId]?.marks.isEmpty == true)
+
+        // A newer layer from the agent replaces it.
+        let next = AgentLayer(canvasId: canvasId, message: nil, marks: [AgentMark(kind: .text, from: [5, 5], text: "ok")])
+        try AgentLayerStore(storage: rig.storage).save(next)
+        try await Self.eventually("new layer delivered") {
+            await rig.client.currentState().agentLayers[canvasId]?.layerId == next.layerId
+        }
+    }
+
     @Test func wrongKeyNeverConnects() async throws {
         let rig = try await Self.makeRig(clientPSK: Data(repeating: 1, count: 32))
         defer { Task { await rig.client.stop(); await rig.host.stop() } }

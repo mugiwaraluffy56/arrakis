@@ -15,6 +15,8 @@ public struct ClientState: Sendable, Equatable {
     public var connection: Connection = .unpaired
     public var history: [HistoryItem] = []
     public var inbox: [InboxItem] = []
+    /// The agent's annotations per canvasId (an empty layer means the user or agent cleared it).
+    public var agentLayers: [String: AgentLayer] = [:]
     public var projects: [String] = []
     public var uploading: String?
     /// When the Mac last confirmed the live canvas (nil until the first live update lands this session).
@@ -239,6 +241,12 @@ public actor SyncClient {
             refresh()
         case .imageAvailable(let a):
             try await receiveAvailable(a.manifest, conn: c)
+        case .agentLayer(let layer):
+            // Resent after every reconnect: the same layer (or one the user already cleared) is ignored.
+            guard state.agentLayers[layer.canvasId]?.layerId != layer.layerId else { return }
+            try store.saveAgentLayer(layer)
+            state.agentLayers[layer.canvasId] = layer
+            publish()
         case .ping:
             try await c.send(.pong)
         case .pong:
@@ -423,9 +431,32 @@ public actor SyncClient {
     public func clearHistory() throws { try store.clearHistory(); refresh() }
     public func clearInbox() throws { try store.clearInbox(); refresh() }
 
+    /// The user removed the agent's marks. Keeps the layer ID so the Mac's resend after a reconnect stays ignored.
+    public func clearAgentLayer(canvasId: String) throws {
+        guard var layer = state.agentLayers[canvasId] else { return }
+        layer.marks = []
+        layer.message = nil
+        try store.saveAgentLayer(layer)
+        state.agentLayers[canvasId] = layer
+        publish()
+    }
+
+    /// The canvas grew left/up and its content moved by (dx, dy): agent marks move with it.
+    public func shiftAgentLayer(canvasId: String, dx: Double, dy: Double) throws {
+        guard var layer = state.agentLayers[canvasId], !layer.marks.isEmpty, dx != 0 || dy != 0 else { return }
+        for i in layer.marks.indices {
+            layer.marks[i].from = [layer.marks[i].from[0] + dx, layer.marks[i].from[1] + dy]
+            if let t = layer.marks[i].to { layer.marks[i].to = [t[0] + dx, t[1] + dy] }
+        }
+        try store.saveAgentLayer(layer)
+        state.agentLayers[canvasId] = layer
+        publish()
+    }
+
     public func refresh() {
         state.history = store.history()
         state.inbox = store.inbox()
+        state.agentLayers = store.agentLayers()
         publish()
     }
 

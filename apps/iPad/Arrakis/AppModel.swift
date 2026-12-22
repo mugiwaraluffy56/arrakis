@@ -69,6 +69,29 @@ final class AppModel {
         sync = s
     }
 
+    // MARK: Agent annotations
+
+    /// Canvases whose agent marks the user hid this session.
+    var hiddenAgentLayers: Set<String> = []
+
+    /// The agent's marks for a canvas, nil when there are none.
+    func agentLayer(_ canvasId: String) -> AgentLayer? {
+        sync.agentLayers[canvasId].flatMap { $0.marks.isEmpty ? nil : $0 }
+    }
+
+    func clearAgentLayer(_ canvasId: String) async {
+        do { try await link.clearAgentLayer(canvasId: canvasId) } catch {
+            alert = "Could not remove the agent's marks: \(error.localizedDescription)"
+        }
+    }
+
+    /// The canvas grew left/up and its content moved: the agent's marks move with it.
+    func shiftAgentLayer(_ canvasId: String, dx: Double, dy: Double) async {
+        do { try await link.shiftAgentLayer(canvasId: canvasId, dx: dx, dy: dy) } catch {
+            alert = "Could not move the agent's marks with the canvas: \(error.localizedDescription)"
+        }
+    }
+
     func foreground() async { await link.start() }
     func background() async { await link.stop() }
 

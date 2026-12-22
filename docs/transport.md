@@ -43,6 +43,7 @@ Dates are ISO 8601 UTC with exactly three fractional digits (`2026-12-22T18:00:0
 | `image.available` | Mac → iPad | outbox `manifest` |
 | `image.fetch` | iPad → Mac | `imageId`, `offset` |
 | `image.ack` | iPad → Mac | `imageId`; the Mac moves the image from `outbox/` to `sent/` |
+| `agent.layer` | Mac → iPad | `AgentLayer` (`layerId`, `canvasId`, `message`, `marks`); newest per canvas, resent after every reconnect, the iPad ignores a `layerId` it already has (so a user's clear sticks) |
 | `ping` / `pong` | either | liveness; the iPad pings every 15 s, the Mac drops a connection silent for 45 s |
 | `error` | either | `code`, `message`, `retryable`, `correlationId` |
 

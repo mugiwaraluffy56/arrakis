@@ -22,6 +22,7 @@ public actor HostService {
     private let snapshots: SnapshotStore
     private let live: SnapshotStore
     private let outbox: OutboxStore
+    private let layers: AgentLayerStore
     private let reads: ReadLog
     private let assembler: ChunkAssembler
     private let projects: ProjectRegistry
@@ -48,6 +49,8 @@ public actor HostService {
         var offers: [String: SnapshotOffer] = [:]
         var announcedImages: Set<String> = []
         var announcedReads: Set<String> = []
+        /// canvasId → layerId already sent this session; every layer is resent after a reconnect (the iPad dedups).
+        var announcedLayers: [String: String] = [:]
         var sending: Set<String> = []
         var refetch: [String: ImageFetch] = [:]
         /// Blobs of the last live canvas, kept in `incoming/` so unchanged files (e.g. the base screenshot)
@@ -65,6 +68,7 @@ public actor HostService {
         self.snapshots = SnapshotStore(storage: storage)
         self.live = SnapshotStore.live(storage)
         self.outbox = OutboxStore(storage: storage)
+        self.layers = AgentLayerStore(storage: storage)
         self.reads = ReadLog(url: storage.readsLog)
         self.assembler = ChunkAssembler(dir: storage.incoming)
         self.projects = ProjectRegistry(url: storage.projectsFile)
@@ -426,6 +430,17 @@ public actor HostService {
                 s.announcedImages.remove(m.imageId)
                 recordError("Cannot announce image \(m.imageId): \(error.localizedDescription)")
                 // An oversized or unencodable item must not block later ones; a dead connection ends the loop.
+                if error is FramingError || error is EncodingError { continue }
+                return
+            }
+        }
+        for layer in layers.all() where s.announcedLayers[layer.canvasId] != layer.layerId {
+            s.announcedLayers[layer.canvasId] = layer.layerId
+            do {
+                try await s.conn.send(.agentLayer(layer))
+            } catch {
+                s.announcedLayers[layer.canvasId] = nil
+                recordError("Cannot send agent annotations for canvas \(layer.canvasId): \(error.localizedDescription)")
                 if error is FramingError || error is EncodingError { continue }
                 return
             }

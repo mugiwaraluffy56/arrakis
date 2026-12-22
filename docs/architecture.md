@@ -19,7 +19,7 @@ flowchart LR
 
 - **iPad app** owns drawing and drafts. Done freezes a snapshot locally, then uploads it. It downloads images agents sent.
 - **Mac app** owns the iPad connection. It is the only writer of `snapshots/`, `incoming/`, `sent/` and `status.json`.
-- **MCP server** is started by each agent client over stdio. It reads `snapshots/`, writes `outbox/`, appends `reads.jsonl`. It never touches the network, and works when the Mac app is not running (sends queue until it is).
+- **MCP server** is started by each agent client over stdio. It reads `snapshots/` and `live/`, writes `outbox/` and `annotations/`, appends `reads.jsonl`. It never touches the network, and works when the Mac app is not running (sends queue until it is).
 - Several MCP processes are safe at once: snapshots are immutable, outbox entries are new UUID directories published by atomic rename, and read receipts are single `O_APPEND` writes.
 
 ## Storage directory (Mac)
@@ -31,6 +31,7 @@ snapshots/<snapshotId>/   manifest.json, composite.png, original.png (when annot
 outbox/<imageId>/         manifest.json, image.png|jpg   (waiting for the iPad)
 sent/<imageId>/           same, after the iPad acknowledged
 live/<snapshotId>/        newest in-progress canvas streamed while drawing (two newest kept)
+annotations/<canvasId>.json  the agent's draw_on_canvas layer for that canvas (newest replaces; empty = cleared)
 incoming/<sha256>[.part]  partial and verified uploads before commit
 reads.jsonl               {snapshotId, readAt} per get_sketch call
 status.json               {hostRunning, ipadConnected, deviceName, pid, updatedAt}
@@ -48,6 +49,7 @@ sync/pending/<id>/     frozen snapshots not yet ACKed (item.json + files)
 sync/history/<id>/     ACKed snapshots with status (onMac / seen)
 sync/inbox/<imageId>/  agent images + item.json (received/opened)
 sync/inbox-parts/      partial downloads
+sync/agent/<canvasId>.json  agent annotation layer as received (cleared by the user = same layerId, no marks)
 ```
 
 ## Repository layout

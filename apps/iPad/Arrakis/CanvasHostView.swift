@@ -11,6 +11,8 @@ struct CanvasHostView: UIViewRepresentable {
     let fingerDrawing: Bool
     let onDrawingChanged: (PKDrawing) -> Void
     let controller: CanvasController
+    /// The agent's marks for this canvas, or nil when there are none or the user hid them.
+    let agentLayer: AgentLayer?
     /// App appearance; a change re-runs updateUIView so the dot grid recolors without waiting for a scroll.
     let colorScheme: ColorScheme
 
@@ -44,6 +46,11 @@ struct CanvasHostView: UIViewRepresentable {
         canvas.insertSubview(grid, at: 0)
         context.coordinator.grid = grid
 
+        // Above the ink: the agent's marks are pointers, never part of the drawing.
+        let agent = AgentLayerView(frame: .zero)
+        canvas.addSubview(agent)
+        context.coordinator.agent = agent
+
         let pencil = UIPencilInteraction(delegate: context.coordinator)
         canvas.addInteraction(pencil)
 
@@ -72,6 +79,8 @@ struct CanvasHostView: UIViewRepresentable {
         }
         context.coordinator.paper?.doc = doc
         context.coordinator.paper?.image = baseImage
+        context.coordinator.agent?.layerData = agentLayer
+        if let agent = context.coordinator.agent { canvas.bringSubviewToFront(agent) }
         context.coordinator.layoutLayers(canvas)
     }
 
@@ -81,6 +90,7 @@ struct CanvasHostView: UIViewRepresentable {
         var docSize: CGSize?
         weak var paper: PaperView?
         weak var grid: DotGridView?
+        weak var agent: AgentLayerView?
         private var restored = false
         private var userZoomed = false
         private var lastBounds: CGSize = .zero
@@ -98,7 +108,10 @@ struct CanvasHostView: UIViewRepresentable {
             layoutLayers(scrollView)
         }
 
-        func scrollViewDidScroll(_ scrollView: UIScrollView) { grid?.follow(scrollView) }
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            grid?.follow(scrollView)
+            agent?.follow(scrollView)
+        }
 
         func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { userZoomed = true }
 
@@ -138,6 +151,7 @@ struct CanvasHostView: UIViewRepresentable {
 
         func layoutLayers(_ scrollView: UIScrollView) {
             grid?.follow(scrollView)
+            agent?.follow(scrollView)
             guard let paper else { return }
             guard let box = Renderer.layerRect(parent.doc)?.insetBy(dx: -2, dy: -2).integral else {
                 paper.isHidden = true
@@ -244,6 +258,98 @@ final class DotGridView: UIView {
             dot.setFill()
             UIBezierPath(ovalIn: CGRect(x: step / 2 - 1.05, y: step / 2 - 1.05, width: 2.1, height: 2.1)).fill()
         }
+    }
+}
+
+/// The agent's annotations (`draw_on_canvas`), drawn above the ink at a constant on-screen size. Like the dot grid it
+/// only covers the visible area and redraws as the canvas moves, so labels stay readable at any zoom.
+final class AgentLayerView: UIView {
+    var layerData: AgentLayer? { didSet { if oldValue != layerData { isHidden = layerData == nil; setNeedsDisplay() } } }
+    private var zoom: CGFloat = 1
+
+    static let agentColor = UIColor(red: 0.18, green: 0.42, blue: 1, alpha: 1)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isOpaque = false
+        backgroundColor = .clear
+        isHidden = true
+        accessibilityElementsHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func follow(_ s: UIScrollView) {
+        let frame = s.bounds
+        if self.frame != frame || zoom != s.zoomScale {
+            self.frame = frame
+            zoom = s.zoomScale
+            setNeedsDisplay()
+        }
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let layer = layerData, let c = UIGraphicsGetCurrentContext() else { return }
+        let z = zoom, origin = frame.origin
+        func pt(_ p: [Double]) -> CGPoint { CGPoint(x: p[0] * z - origin.x, y: p[1] * z - origin.y) }
+        c.setLineCap(.round)
+        c.setLineJoin(.round)
+        for m in layer.marks {
+            let color = m.color.flatMap(Self.color(hex:)) ?? Self.agentColor
+            let a = pt(m.from), b = pt(m.end)
+            let box = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+            c.setStrokeColor(color.cgColor)
+            c.setLineWidth(2.5)
+            switch m.kind {
+            case .rectangle:
+                c.setFillColor(color.withAlphaComponent(0.08).cgColor)
+                c.addPath(UIBezierPath(roundedRect: box, cornerRadius: 4).cgPath)
+                c.drawPath(using: .fillStroke)
+            case .ellipse:
+                c.setFillColor(color.withAlphaComponent(0.08).cgColor)
+                c.addEllipse(in: box)
+                c.drawPath(using: .fillStroke)
+            case .line, .arrow:
+                c.move(to: a)
+                c.addLine(to: b)
+                c.strokePath()
+                if m.kind == .arrow, hypot(b.x - a.x, b.y - a.y) > 1 {
+                    let angle = atan2(b.y - a.y, b.x - a.x), head: CGFloat = 14
+                    c.setFillColor(color.cgColor)
+                    c.move(to: b)
+                    c.addLine(to: CGPoint(x: b.x - head * cos(angle - .pi / 7), y: b.y - head * sin(angle - .pi / 7)))
+                    c.addLine(to: CGPoint(x: b.x - head * cos(angle + .pi / 7), y: b.y - head * sin(angle + .pi / 7)))
+                    c.closePath()
+                    c.fillPath()
+                }
+            case .text:
+                break
+            }
+            if let text = m.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                // Text marks sit at `from`; captions next to the mark's end (arrow tip, shape corner).
+                let at = m.kind == .text ? a : CGPoint(x: b.x + 8, y: b.y + 6)
+                Self.label(text, at: at, color: color, in: c)
+            }
+        }
+    }
+
+    private static func label(_ text: String, at p: CGPoint, color: UIColor, in c: CGContext) {
+        let attrs: [NSAttributedString.Key: Any] = [.font: (UIFont(name: "DMSans-Bold", size: 14) ?? .systemFont(ofSize: 14, weight: .semibold)), .foregroundColor: UIColor.white]
+        let s = NSAttributedString(string: text, attributes: attrs)
+        let size = s.boundingRect(with: CGSize(width: 280, height: 400), options: [.usesLineFragmentOrigin], context: nil).size
+        let pill = CGRect(x: p.x, y: p.y, width: ceil(size.width) + 16, height: ceil(size.height) + 10)
+        c.setFillColor(color.cgColor)
+        c.addPath(UIBezierPath(roundedRect: pill, cornerRadius: 8).cgPath)
+        c.fillPath()
+        UIGraphicsPushContext(c)
+        s.draw(with: pill.insetBy(dx: 8, dy: 5), options: [.usesLineFragmentOrigin], context: nil)
+        UIGraphicsPopContext()
+    }
+
+    static func color(hex: String) -> UIColor? {
+        guard AgentLayer.isHexColor(hex), let v = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        return UIColor(red: CGFloat(v >> 16 & 0xff) / 255, green: CGFloat(v >> 8 & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
     }
 }
 

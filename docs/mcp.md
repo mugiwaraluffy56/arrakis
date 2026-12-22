@@ -70,6 +70,18 @@ Validates: file exists, is a regular file (symlinks resolved and rejected if the
 
 Bounded wait for the user to draw, for when the user asked the agent to watch. Polls every 400 ms; returns once the canvas changed and then stayed still for 2.5 s, or at once when the user taps Done, with the `changes` view of `get_sketch`. On timeout returns text saying nothing changed. Read-only.
 
+### `draw_on_canvas`
+
+| Input | Type | Default |
+|---|---|---|
+| `marks` | `[{kind, from, to?, text?, color?}]`, ≤ 200 | required unless `mode` is `clear` |
+| `message` | string, ≤ 2000 | none; shown in a card at the top of the iPad canvas |
+| `mode` | `replace` \| `add` \| `clear` | `replace` |
+| `canvas_id` | string | the canvas of the newest live update or Done |
+| `project` | string | the server's `--project` |
+
+`kind` is `rectangle`, `ellipse`, `arrow`, `line` or `text`; `from`/`to` are `[x, y]` canvas points as `get_sketch` reports (`get_sketch` also prints the Canvas ID). `text` is a text mark's content or a caption beside any other mark (≤ 500 chars); `color` is `#rrggbb`. Writes `annotations/<canvasId>.json`; the Mac app delivers it within a second when the iPad is connected, otherwise on the next connection. Returns at once. The marks live on their own layer: never in `get_sketch` images or snapshots, and the user can hide or remove them. Invalid marks fail with the mark number and reason.
+
 ### `list_sketches`
 
 | Input | Type | Default |

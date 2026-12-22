@@ -42,10 +42,11 @@ public struct ClientStore: Sendable {
     var historyDir: URL { root.appendingPathComponent("history", isDirectory: true) }
     var inboxDir: URL { root.appendingPathComponent("inbox", isDirectory: true) }
     var partsDir: URL { root.appendingPathComponent("inbox-parts", isDirectory: true) }
+    var agentDir: URL { root.appendingPathComponent("agent", isDirectory: true) }
     var assembler: ChunkAssembler { ChunkAssembler(dir: partsDir) }
 
     public func prepare() throws {
-        for d in [pendingDir, historyDir, inboxDir, partsDir] {
+        for d in [pendingDir, historyDir, inboxDir, partsDir, agentDir] {
             try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
             AtomicFile.cleanLeftovers(in: d)
         }
@@ -165,6 +166,28 @@ public struct ClientStore: Sendable {
         }
         item.receivedAt = date
         try saveInbox(item)
+    }
+
+    // MARK: Agent layers
+
+    /// Newest agent layer per canvas, keyed by canvasId. Unreadable files are skipped.
+    public func agentLayers() -> [String: AgentLayer] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: agentDir.path)) ?? []
+        var out: [String: AgentLayer] = [:]
+        for name in names where name.hasSuffix(".json") && !name.hasPrefix(".") {
+            if let data = try? Data(contentsOf: agentDir.appendingPathComponent(name)),
+               let layer = try? ArrakisJSON.decoder().decode(AgentLayer.self, from: data) {
+                out[layer.canvasId] = layer
+            }
+        }
+        return out
+    }
+
+    public func saveAgentLayer(_ layer: AgentLayer) throws {
+        try layer.validate()
+        try FileManager.default.createDirectory(at: agentDir, withIntermediateDirectories: true)
+        try AtomicFile.write(try ArrakisJSON.encoder().encode(layer),
+                             to: agentDir.appendingPathComponent("\(layer.canvasId.lowercased()).json"))
     }
 
     // MARK: Export / clear (F06)

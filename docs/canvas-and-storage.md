@@ -28,6 +28,8 @@ One render path produces both the on-screen view and the exported composite: bas
 | ink | PencilKit drawing |
 | text | typed notes (F07 adds shapes and measurements) |
 
+| agent marks | `draw_on_canvas`: rectangles, ellipses, arrows, lines and text labels in canvas points, drawn above the ink at constant on-screen size in the agent color. Never exported, never mixed with ink; the top card shows the agent's message with hide and remove. Moved with the content when the canvas grows left/up |
+
 Agent images are never edited; annotating one creates a new canvas whose base layer is that image.
 
 ## Interpretation
