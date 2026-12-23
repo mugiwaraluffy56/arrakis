@@ -14,6 +14,7 @@
   let stroke = null;
   let lastEnd = 0;
   let readTimer = 0;
+  let hideTimer = 0;
   let unread = [];
 
   const canDraw = matchMedia("(hover: hover) and (pointer: fine)");
@@ -104,11 +105,14 @@
     const list = unread.length === 1 ? `mark ${unread[0]}` : `marks ${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}`;
     status.textContent = `Your agent read ${list}`;
     bar.hidden = false;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { bar.hidden = true; }, 4000);
     unread = [];
   }
 
   document.getElementById("clear").addEventListener("click", () => {
     clearTimeout(readTimer);
+    clearTimeout(hideTimer);
     svg.replaceChildren();
     marks = [];
     unread = [];
