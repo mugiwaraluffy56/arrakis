@@ -37,10 +37,9 @@ img { display: block; max-width: 100%; height: auto; }
 .brand g { fill: none; stroke: #fff; stroke-linecap: round; }
 .brand ellipse { stroke-width: 2.4; }
 .brand g path { stroke-width: 3.1; }
-.status { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; color: var(--graphite); }
-.status i { width: 7px; height: 7px; border-radius: 50%; background: #2fb36a; }
-.status.read i { background: var(--agent); }
-.status.read { color: var(--agent); }
+.status:not([hidden]) { display: flex; }
+.status { align-items: center; gap: 8px; font-size: 0.86rem; color: var(--agent); }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); }
 nav { margin-left: auto; display: flex; gap: 26px; font-size: 0.92rem; color: var(--graphite); }
 nav a:hover { color: var(--ink); }
 
@@ -53,7 +52,6 @@ nav a:hover { color: var(--ink); }
 .ink path { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .ink .mark-badge circle { fill: var(--ink); }
 .ink .mark-badge text { fill: #fff; font: 700 13px var(--sans); text-anchor: middle; dominant-baseline: central; }
-.ink .mark-badge.read circle { fill: var(--agent); }
 
 .rail { position: absolute; left: clamp(12px, 2vw, 28px); top: 50%; z-index: 3; transform: translateY(-50%); display: grid; gap: 4px; padding: 5px; border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.08); }
 .tool { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; color: var(--graphite); }
@@ -140,7 +138,6 @@ h2 { font-size: clamp(2rem, 3.6vw, 3.25rem); line-height: 1.06; letter-spacing: 
   .back { grid-template-columns: minmax(0, 1fr); gap: 40px; }
 }
 @media (max-width: 600px) {
-  .status { display: none; }
   nav { gap: 16px; }
   nav a[href="#receives"] { display: none; }
   .rail { display: none; }

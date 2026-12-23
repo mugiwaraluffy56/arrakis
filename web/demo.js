@@ -103,7 +103,7 @@
     if (!unread.length) return;
     const list = unread.length === 1 ? `mark ${unread[0]}` : `marks ${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}`;
     status.textContent = `Your agent read ${list}`;
-    bar.classList.add("read");
+    bar.hidden = false;
     unread = [];
   }
 
@@ -112,8 +112,8 @@
     svg.replaceChildren();
     marks = [];
     unread = [];
-    status.textContent = "Live on your Mac";
-    bar.classList.remove("read");
+    status.textContent = "";
+    bar.hidden = true;
   });
 
   document.querySelectorAll(".copy").forEach((button) => {
