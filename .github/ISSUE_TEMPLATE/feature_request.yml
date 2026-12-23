@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest something Arrakis should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: The situation and what gets in your way today. Describe the problem before the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Fits Arrakis
+      options:
+        - label: It works on a local network with one iPad and one Mac, with no account or cloud.
+        - label: It doesn't need Arrakis to start or steer the agent on its own.

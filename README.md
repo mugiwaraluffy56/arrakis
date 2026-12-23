@@ -14,6 +14,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mugiwaraluffy56/arrakis/actions/workflows/ci.yml"><img src="https://github.com/mugiwaraluffy56/arrakis/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/mugiwaraluffy56/arrakis/releases"><img src="https://img.shields.io/github/v/release/mugiwaraluffy56/arrakis?sort=semver" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT license"></a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.png">
     <img src="docs/images/demo-light.png" width="720" alt="An iPad canvas where a Save button is circled and an arrow says &quot;move it up here&quot;, each mark numbered. Below, the agent's terminal lists the numbered marks and replies with a blue box on the canvas asking &quot;here, next to the title?&quot;">
@@ -72,6 +78,8 @@ On the Mac, open Arrakis and choose **Pair iPad…**. On the iPad, open **Settin
 
 **Other MCP clients** (Cursor, VS Code, Windsurf, Zed, Gemini CLI): add a stdio server with the command `~/Library/Application Support/Arrakis/bin/arrakis-mcp`. To keep one repo's sketches separate, start that repo's server with `--project <name>` and pick the same project in the iPad's Done sheet.
 
+**Uninstall**: `scripts/uninstall.sh` removes the Mac app, the MCP server and its Claude Code and Codex entries. Add `--purge` to also delete your sketches and the pairing key.
+
 ## Use
 
 1. Draw on the iPad. The corner shows **Live** while your Mac is receiving the canvas.
@@ -98,6 +106,10 @@ scripts/make-icons.sh                              # regenerate icon assets and 
 ```
 
 Layout: `Sources/` holds the shared Swift packages (core, wire protocol, transport, host, client, MCP), `apps/` the iPad and Mac apps, `mcp/` the server entry point, `web/` the website, `brand/` the logo and app icon. The design docs, decision log and protocol spec are in [docs/](docs/README.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md); report security issues privately as described in [SECURITY.md](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md).
 
 ## License
 

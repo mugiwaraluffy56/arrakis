@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Arrakis doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Draw on the iPad
+        2. Ask the agent to look at the sketch
+        3. ...
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where
+      options:
+        - iPad app
+        - Mac app
+        - MCP server / agent tools
+        - Pairing or connection
+        - Install scripts
+        - Website or docs
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: iPadOS, macOS, Xcode, and the Arrakis commit or release.
+      placeholder: iPadOS 26.1, macOS 26.2, Xcode 26.2, v0.1.0
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+      placeholder: Claude Code 2.x / Codex / other MCP client
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or tool output
+      description: The agent's tool output, or Console.app lines from Arrakis. Remove anything private.
+      render: text

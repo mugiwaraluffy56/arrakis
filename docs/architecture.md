@@ -69,6 +69,9 @@ apps/iPad/Arrakis/            iPad app (SwiftUI + PencilKit, VisionKit)
 integrations/playwright/      capture.mjs helper (F08)
 Tests/                        Swift Testing suites (core, protocol, link over real TLS, MCP)
 scripts/install.sh            build + install Mac app and MCP server
+scripts/install-ipad.sh       build + install the iPad app on a plugged-in iPad
+scripts/uninstall.sh          remove the Mac app, MCP server and client entries (--purge: data + key)
+.github/workflows/            CI (swift test, both app builds) and the Pages deploy
 project.yml                   XcodeGen spec for both apps (`xcodegen generate`)
 ```
 
@@ -77,6 +80,7 @@ Swift 6 language mode with complete strict concurrency. Services are actors; UI 
 ## Install
 
 - Mac: `scripts/install.sh [--claude] [--codex]` builds the MCP server into `~/Library/Application Support/Arrakis/bin/`, builds the app into `~/Applications/Arrakis.app`, optionally registers the MCP server with Claude Code (user scope) and Codex, and starts the app.
+- Uninstall (Mac): `scripts/uninstall.sh` quits and removes the app and `bin/arrakis-mcp`, removes the Claude Code entry and the `[mcp_servers.arrakis]` table from `~/.codex/config.toml` (keeping a backup), and keeps sketches and the pairing key unless `--purge` is given.
 - iPad: `xcodegen generate`, open `Arrakis.xcodeproj`, select the `ArrakisPad` scheme and your iPad, set your team, Run. Free provisioning expires after 7 days; reinstalling keeps app data.
 - Minimum OS: iPadOS 18, macOS 15. Built and tested with Xcode 27.1 on macOS 26.6.
 
